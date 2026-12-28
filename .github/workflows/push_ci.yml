@@ -56,7 +56,7 @@ jobs:
           elif [ -n "$TGQQ_KEYSTORE" ]; then
             echo "$TGQQ_KEYSTORE" | base64 -d > app/ono.jks
           else
-            echo "::warning::no keystore secret, will build unsigned/debug"
+            echo "::notice::no keystore secret, building debug (verify builds only)"
           fi
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
