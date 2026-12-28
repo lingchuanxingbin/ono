@@ -87,21 +87,14 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
     override fun entry(classLoader: ClassLoader) {
         qqClassLoader = classLoader
         Tg.apply(isNightByUiMode())
-        Logger.i("[TGStyle] entry begin")
-        step("tokenHooks") { installTokenHooks(classLoader) }
-        step("attachHook") { installAttachHook() }
-        step("enforcerHooks") { installEnforcerHooks() }
-        step("configChangeHook") { installConfigChangeHook() }
-        Logger.i("[TGStyle] entry done (initial=${if (Tg.dark) "dark" else "light"})")
-    }
-
-    /** Each install step reports its own outcome so a failure names itself in logcat. */
-    private inline fun step(name: String, block: () -> Unit) {
         try {
-            block()
-            Logger.i("[TGStyle] step $name ok")
+            installTokenHooks(classLoader)
+            installAttachHook()
+            installEnforcerHooks()
+            installConfigChangeHook()
+            Logger.i("[TGStyle] entry done (initial=${if (Tg.dark) "dark" else "light"})")
         } catch (t: Throwable) {
-            Logger.e("[TGStyle] step $name FAILED: $t")
+            Logger.e("[TGStyle] entry failed: $t")
         }
     }
 
@@ -272,7 +265,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
     private fun reportTakeover(v: View) {
         tookOver++
         val now = System.currentTimeMillis()
-        if (now - lastTakeOverAt > 2000) {
+        if (now - lastTakeOverAt > 10000) {
             lastTakeOverAt = now
             Logger.i("[TGStyle] takeover #$tookOver ${v.javaClass.name.substringAfterLast('.')} attachSeen=$attachSeen dark=${Tg.dark}")
         }

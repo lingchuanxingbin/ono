@@ -19,7 +19,6 @@ class HookItemLoader {
             val path = hookItem.path
             if (hookItem is BaseSwitchFunctionHookItem) {
                 hookItem.isEnabled = ConfigManager.getDefaultConfig().getBooleanOrFalse("$PrekXXX${hookItem.path}")
-                Logger.d("[TGStyleDiag] switch read key='$PrekXXX${hookItem.path}' value=${hookItem.isEnabled} root=${com.tencent.mmkv.MMKV.getRootDir()}")
                 if (hookItem.isEnabled && (process and hookItem.targetProcess) != 0) {
                     Logger.i("[BaseSwitchFunctionHookItem] Initializing $path...")
                     hookItem.startLoad()
