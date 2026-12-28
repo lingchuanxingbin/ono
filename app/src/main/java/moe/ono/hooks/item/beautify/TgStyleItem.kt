@@ -248,7 +248,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
     private fun styleNode(v: View) {
         val cls = v.javaClass.name
         val bg = desiredBackground(v)
-        if (bg !== NOTHING) takeOverBackground(v, bg)
+        if (bg !== NOTHING) takeOverBackground(v, bg as Drawable?)
         if (v is TextView) styleLabel(v)
         if (cls == N.CHAT_ITEM) styleChatItem(v)
     }
@@ -288,8 +288,8 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         return object : Drawable() {
             override fun draw(c: android.graphics.Canvas) {
                 val line = android.graphics.Paint().apply { color = Tg.DIVIDER }
-                val y = bounds.bottom() - d
-                c.drawRect(bounds.left() + 72 * d, y, bounds.right().toFloat(), bounds.bottom().toFloat(), line)
+                val y = bounds.bottom - d
+                c.drawRect(bounds.left + 72 * d, y, bounds.right.toFloat(), bounds.bottom.toFloat(), line)
             }
             override fun setAlpha(alpha: Int) {}
             override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
