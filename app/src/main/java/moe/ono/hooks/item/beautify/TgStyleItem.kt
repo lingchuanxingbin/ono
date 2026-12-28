@@ -262,15 +262,19 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         val bg = desiredBackground(v)
         if (bg !== NOTHING) {
             takeOverBackground(v, bg as Drawable?)
-            tookOver++
-            val now = System.currentTimeMillis()
-            if (now - lastTakeOverAt > 2000) {
-                lastTakeOverAt = now
-                Logger.i("[TGStyle] takeover #$tookOver ${cls.substringAfterLast('.')} attachSeen=$attachSeen dark=${Tg.dark}")
-            }
+            reportTakeover(v)
         }
         if (v is TextView) styleLabel(v)
         if (cls == N.CHAT_ITEM) styleChatItem(v)
+    }
+
+    private fun reportTakeover(v: View) {
+        tookOver++
+        val now = System.currentTimeMillis()
+        if (now - lastTakeOverAt > 2000) {
+            lastTakeOverAt = now
+            Logger.i("[TGStyle] takeover #$tookOver ${v.javaClass.name.substringAfterLast('.')} attachSeen=$attachSeen dark=${Tg.dark}")
+        }
     }
 
     // ── 3. 背景接管 + 强制重刷 ───────────────────────────────────────────────
@@ -326,8 +330,20 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val v = param.thisObject as? View ?: return
                         if (inGuard()) return
-                        val want = wantedBg[v] ?: return   // 未接管的视图不管
-                        applyBg(v, want.orElse(null))
+                        // 已接管 → 按记忆重刷；未接管但命中目标节点 → 就地接管。
+                        // View.onAttachedToWindow 在此 QQ/LSPosed 组合下不可靠（实测只回调 21 次
+                        // 便静默），setBackground 是 QQ 真正必经的入口，所以它同时负责"发现"。
+                        val want = wantedBg[v]
+                        if (want != null) {
+                            applyBg(v, want.orElse(null))
+                            return
+                        }
+                        val bg = desiredBackground(v)
+                        if (bg !== NOTHING) {
+                            takeOverBackground(v, bg as Drawable?)
+                            if (v is TextView) styleLabel(v)
+                            reportTakeover(v)
+                        }
                     }
                 })
             } catch (t: Throwable) {
@@ -340,7 +356,12 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val tv = param.thisObject as? TextView ?: return
                         if (inGuard()) return
-                        val role = wantedText[tv] ?: return
+                        // 已记忆 → 重刷；未记忆但命中目标 → 就地记忆并上色（同一发现逻辑）
+                        val role = wantedText[tv]
+                        if (role == null) {
+                            styleLabel(tv)
+                            return
+                        }
                         guarded(true)
                         try { tv.setTextColor(role()) } catch (t: Throwable) { } finally { guarded(false) }
                     }
