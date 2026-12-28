@@ -5,7 +5,6 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -23,7 +22,7 @@ import moe.ono.util.Logger
  *  1. 日夜判定用 QQ 自己的语义 token 表（QUIUtil#getCurrentTokenMap 亮度），
  *     系统 uiMode 只是兜底 —— 9.3.85 实测 QQ 不跟随系统夜间。
  *  2. QQ 在 attach 之后还会重设背景/文字色（BusinessTintManager），所以每次
- *     setBackground*/setTextColor/setText 之后都按"已接管视图"的记忆重刷一次。
+ *     setBackground / setTextColor / setText 之后都按"已接管视图"的记忆重刷一次。
  *  3. QQ 切日夜走 Activity.onConfigurationChanged：在这里重新判定色板并重刷整棵窗口树。
  *  4. 切换 token 表（BusinessTintManager#preferThemePackageColor）时主动重读 token。
  *
@@ -74,7 +73,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
     private fun inGuard() = guard.get() == true
 
     /** 已接管的视图 → 想要的背景。Absent = 未接管；PRESENT(null) = 透明。 */
-    private val wantedBg = java.util.Collections.synchronizedMap(java.util.WeakHashMap<View, Optional<Drawable>>())
+    private val wantedBg = java.util.Collections.synchronizedMap(java.util.WeakHashMap<View, java.util.Optional<Drawable>>())
     /** 已接管的文字 → 想要的颜色。 */
     private val wantedText = java.util.Collections.synchronizedMap(java.util.WeakHashMap<TextView, () -> Int>())
 
@@ -274,7 +273,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
     }
 
     private fun takeOverBackground(v: View, want: Drawable?) {
-        wantedBg[v] = Optional.ofNullable(want)
+        wantedBg[v] = java.util.Optional.ofNullable(want)
         applyBg(v, want)
     }
 
