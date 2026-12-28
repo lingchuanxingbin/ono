@@ -87,14 +87,21 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
     override fun entry(classLoader: ClassLoader) {
         qqClassLoader = classLoader
         Tg.apply(isNightByUiMode())
+        Logger.i("[TGStyle] entry begin")
+        step("tokenHooks") { installTokenHooks(classLoader) }
+        step("attachHook") { installAttachHook() }
+        step("enforcerHooks") { installEnforcerHooks() }
+        step("configChangeHook") { installConfigChangeHook() }
+        Logger.i("[TGStyle] entry done (initial=${if (Tg.dark) "dark" else "light"})")
+    }
+
+    /** Each install step reports its own outcome so a failure names itself in logcat. */
+    private inline fun step(name: String, block: () -> Unit) {
         try {
-            installTokenHooks(classLoader)
-            installAttachHook()
-            installEnforcerHooks()
-            installConfigChangeHook()
-            Logger.i("[TGStyle] entry done (initial=${if (Tg.dark) "dark" else "light"})")
+            block()
+            Logger.i("[TGStyle] step $name ok")
         } catch (t: Throwable) {
-            Logger.e("[TGStyle] entry failed: $t")
+            Logger.e("[TGStyle] step $name FAILED: $t")
         }
     }
 
@@ -206,10 +213,13 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
             override fun afterHookedMethod(param: MethodHookParam) {
                 val v = param.thisObject as? View ?: return
                 try {
+                    attachSeen++
                     lastAttached = v
                     maybeRestyleOnPaletteChange(v)
                     styleNode(v)
                 } catch (t: Throwable) {
+                    Logger.e("[TGStyle] styleNode failed: $t")
+                }
                     // 单个视图失败不影响其它
                 }
             }
@@ -245,10 +255,22 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
     }
 
     /** 对一个视图做一次样式接管（幂等）。 */
+    private var attachSeen = 0
+    private var tookOver = 0
+    private var lastTakeOverAt = 0L
+
     private fun styleNode(v: View) {
         val cls = v.javaClass.name
         val bg = desiredBackground(v)
-        if (bg !== NOTHING) takeOverBackground(v, bg as Drawable?)
+        if (bg !== NOTHING) {
+            takeOverBackground(v, bg as Drawable?)
+            tookOver++
+            val now = System.currentTimeMillis()
+            if (now - lastTakeOverAt > 2000) {
+                lastTakeOverAt = now
+                Logger.i("[TGStyle] takeover #$tookOver ${cls.substringAfterLast('.')} attachSeen=$attachSeen dark=${Tg.dark}")
+            }
+        }
         if (v is TextView) styleLabel(v)
         if (cls == N.CHAT_ITEM) styleChatItem(v)
     }
