@@ -47,26 +47,38 @@ jobs:
       - name: Grant execute permission
         run: chmod +x gradlew
 
-      - name: Decode keystore (push -> main)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Decode keystore (push -> main / dispatch)
+        if: github.ref == 'refs/heads/main'
         run: |
           mkdir -p app
-          echo "$KEYSTORE_B64" | base64 -d > app/ono.jks
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > app/ono.jks
+          elif [ -n "$TGQQ_KEYSTORE" ]; then
+            echo "$TGQQ_KEYSTORE" | base64 -d > app/ono.jks
+          else
+            echo "::warning::no keystore secret, will build unsigned/debug"
+          fi
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          TGQQ_KEYSTORE: ${{ secrets.TGQQ_KEYSTORE }}
         
       - name: Build unsigned Release for PR
         if: github.event_name == 'pull_request'
         run: ./gradlew assembleRelease --warning-mode all --stacktrace
 
       - name: Build signed Release for main
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main'
         run: |
+          if [ ! -f app/ono.jks ]; then
+            echo "::warning::no keystore, building debug"
+            ./gradlew assembleDebug --warning-mode all --stacktrace
+            exit 0
+          fi
           ./gradlew assembleRelease \
             -PKEYSTORE_FILE=ono.jks \
-            -PKEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }} \
+            -PKEYSTORE_PASSWORD="${{ secrets.KEYSTORE_PASSWORD || secrets.TGQQ_KEYSTORE_PASS }}" \
             -PKEY_ALIAS=key0 \
-            -PKEY_PASSWORD=${{ secrets.KEY_PASSWORD }} \
+            -PKEY_PASSWORD="${{ secrets.KEY_PASSWORD || secrets.TGQQ_KEYSTORE_PASS }}" \
             --warning-mode all --stacktrace
 
           
@@ -79,11 +91,13 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Release APK (signed)
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v4
         with:
           name: ono-release-apk
-          path: app/build/outputs/apk/release/**/*.apk
+          path: |
+            app/build/outputs/apk/release/**/*.apk
+            app/build/outputs/apk/debug/**/*.apk
           if-no-files-found: error
 
   upload-telegram:
