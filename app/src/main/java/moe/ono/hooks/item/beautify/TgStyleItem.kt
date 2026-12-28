@@ -524,7 +524,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
             cls.endsWith(N.MSG_TEXT) -> {
                 if (inReplyCard(v)) {
                     takeOverBackground(v, null)
-                    remember(v, Tg.TEXT2)
+                    if (v is TextView) remember(v, Tg.TEXT2)
                 } else {
                     styleMsgContent(v)
                 }
