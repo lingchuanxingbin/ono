@@ -20,6 +20,11 @@
             app:title="优化与修复" />
 
         <Preference
+            app:key="美化"
+            app:icon="@drawable/ic_baseline_border_color_24"
+            app:title="美化" />
+
+        <Preference
             app:key="开发者选项"
             app:icon="@drawable/ic_baseline_developer_mode_24"
             app:title="开发者选项" />
