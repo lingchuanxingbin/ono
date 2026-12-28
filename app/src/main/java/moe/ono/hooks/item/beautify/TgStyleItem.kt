@@ -262,6 +262,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         val bg = desiredBackground(v)
         if (bg !== NOTHING) {
             takeOverBackground(v, bg as Drawable?)
+            if (cls.endsWith(N.ITEM_ROOT)) clearRowBackgrounds(v)
             reportTakeover(v)
         }
         if (v is TextView) styleLabel(v)
@@ -299,6 +300,26 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
     private fun takeOverBackground(v: View, want: Drawable?) {
         wantedBg[v] = java.util.Optional.ofNullable(want)
         applyBg(v, want)
+    }
+
+    /**
+     * 行根接管后，把行内所有容器清成透明（TGQQ 0.2.0 ConvListStyler.clearRowBackgrounds）：
+     * QQ 给行内容器各刷各的白底，只有整行透明才能露出页面底色。头像/图片/角标不动。
+     * 每个清掉的容器都登记到 wantedBg，之后 QQ 重刷背景时由 enforcer 按记忆重刷回透明。
+     */
+    private fun clearRowBackgrounds(v: View) {
+        if (v !is ViewGroup) return
+        for (i in 0 until v.childCount) {
+            val c = v.getChildAt(i)
+            val cls = c.javaClass.name
+            if (cls.contains("Avatar") || cls.contains("ImageView") || cls.contains("Badge")) continue
+            if (cls.endsWith(N.ITEM_ROOT) || cls.contains("ContactItemRightLayout") ||
+                cls.endsWith(N.SUMMARY) || c is ViewGroup
+            ) {
+                takeOverBackground(c, null)
+                clearRowBackgrounds(c)
+            }
+        }
     }
 
     private fun applyBg(v: View, want: Drawable?) {
@@ -341,6 +362,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
                         val bg = desiredBackground(v)
                         if (bg !== NOTHING) {
                             takeOverBackground(v, bg as Drawable?)
+                            if (v.javaClass.name.endsWith(N.ITEM_ROOT)) clearRowBackgrounds(v)
                             if (v is TextView) styleLabel(v)
                             reportTakeover(v)
                         }
@@ -349,6 +371,28 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
             } catch (t: Throwable) {
                 Logger.e("[TGStyle] $name hook failed: $t")
             }
+        }
+        // setBackgroundResource(int) 是 QQ 页面/列表背景的第三个入口，同样走"重刷 / 发现"。
+        try {
+            XposedHelpers.findAndHookMethod(View::class.java, "setBackgroundResource", Int::class.javaPrimitiveType, object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val v = param.thisObject as? View ?: return
+                    if (inGuard()) return
+                    val want = wantedBg[v]
+                    if (want != null) {
+                        applyBg(v, want.orElse(null))
+                        return
+                    }
+                    val bg = desiredBackground(v)
+                    if (bg !== NOTHING) {
+                        takeOverBackground(v, bg as Drawable?)
+                        if (v.javaClass.name.endsWith(N.ITEM_ROOT)) clearRowBackgrounds(v)
+                        reportTakeover(v)
+                    }
+                }
+            })
+        } catch (t: Throwable) {
+            Logger.e("[TGStyle] setBackgroundResource hook failed: $t")
         }
         for (name in arrayOf("setTextColor", "setText")) {
             try {
