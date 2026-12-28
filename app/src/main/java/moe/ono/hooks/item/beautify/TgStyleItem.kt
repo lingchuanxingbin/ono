@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -37,6 +38,9 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         var dark = false
         var BG = 0; var BG_ELEVATED = 0; var TEXT = 0; var TEXT2 = 0
         var TIME = 0; var ACCENT = 0; var SURFACE = 0; var OUTGOING = 0; var DIVIDER = 0
+        // 聊天页（0.2.0 TgColors 同源值）
+        var LINK = 0; var SURFACE_CHAT = 0; var BUBBLE_STROKE = 0
+        var DOODLE_LINE = 0; var DOODLE_FILL = 0
         fun apply(d: Boolean) {
             dark = d
             if (d) {
@@ -44,11 +48,15 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
                 TEXT = 0xFFFFFFFF.toInt(); TEXT2 = 0xFF7D8B99.toInt()
                 TIME = 0xFF6C7883.toInt(); ACCENT = 0xFF5288C1.toInt()
                 SURFACE = 0xFF232E3C.toInt(); OUTGOING = 0xFF2B5278.toInt(); DIVIDER = 0xFF0F1720.toInt()
+                LINK = 0xFF6AB2F2.toInt(); SURFACE_CHAT = 0xFF1E2A38.toInt(); BUBBLE_STROKE = 0x22FFFFFF.toInt()
+                DOODLE_LINE = 0x12FFFFFF; DOODLE_FILL = 0x0CFFFFFF
             } else {
                 BG = 0xFFE3E8EC.toInt(); BG_ELEVATED = 0xFFFFFFFF.toInt()
                 TEXT = 0xFF000000.toInt(); TEXT2 = 0xFF8A949E.toInt()
                 TIME = 0xFF9AA4AE.toInt(); ACCENT = 0xFF229AF0.toInt()
                 SURFACE = 0xFFEFF3F6.toInt(); OUTGOING = 0xFFEEFFDE.toInt(); DIVIDER = 0xFFD9E2E8.toInt()
+                LINK = 0xFF229AF0.toInt(); SURFACE_CHAT = 0xFFFFFFFF.toInt(); BUBBLE_STROKE = 0x14000000
+                DOODLE_LINE = 0x1A000000; DOODLE_FILL = 0x14000000
             }
         }
     }
@@ -64,8 +72,21 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         const val TITLE_ID = "title"        // SingleLineTextView
         const val AVATAR_ID = "a2o"
         const val CHAT_ITEM = "com.tencent.qqnt.aio.holder.template.TemplateLayout"
+        // 聊天页（AIO）节点：页面根 / 顶栏 / 输入栏 / 快捷条 / 气泡 / 正文 / 昵称 / 引用卡
+        const val AIO_LIST = "AIORecycleView"
+        const val AIO_TITLE = "com.tencent.mobileqq.aio.widget.AIOTitleRelativeLayout"
+        const val INPUT_WRAPPER = "InterceptableRelativeLayout"
+        const val PANEL_ICONS = "PanelIconLinearLayout"
+        const val MSG_TEXT = "AIOMsgTextView"
+        const val NICK_TEXT = "AIONickTextView"
+        const val REPLY_CARD = "AIOReplyLinearLayout"
+        const val BUBBLE_A = "BubbleLayoutCompatPress"
+        const val BUBBLE_B = "SelectableRoundBubbleImageView"
         const val QUI_UTIL = "com.tencent.mobileqq.vas.theme.api.QUIUtil"
         const val TINT_MGR = "com.tencent.mobileqq.vas.theme.BusinessTintManager"
+        const val INPUT_ID = "input"
+        const val SEND_ID = "send_btn"
+        const val MEMBER_COUNT_ID = "3vy"
     }
 
     private val guard = ThreadLocal<Boolean>()
@@ -260,6 +281,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         }
         if (v is TextView) styleLabel(v)
         if (cls == N.CHAT_ITEM) styleChatItem(v)
+        styleAioNode(v)
     }
 
     private fun reportTakeover(v: View) {
@@ -472,15 +494,213 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         if (v.id == View.NO_ID) null else v.resources.getResourceEntryName(v.id)
     } catch (t: Throwable) { null }
 
-    // ── 聊天页（0.2.0 F1-F3 核心：去气泡 + 页面底色 + 正文色） ───────────────
+    // ── 聊天页 AIO（0.2.0 PageStylers + ChatItemStyler 迁移） ─────────────────
 
-    private fun styleChatItem(root: View) {
-        walkLabels(root) { tv ->
-            when {
-                tv.id != View.NO_ID && idName(tv) == "msg" -> remember(tv, Tg.TEXT)
-                isTimeLabel(tv) -> remember(tv, Tg.TIME)
+    private val CHAT_TIME = Regex("^(\\d{1,2}:\\d{2}(:\\d{2})?|昨天.*|今天.*|星期[一二三四五六日天]|上午.*|下午.*|凌晨.*|中午.*|晚上.*)$")
+    private val NICK_COLORS = intArrayOf(
+        0xFFE17076.toInt(), 0xFFC86BE0.toInt(), 0xFF7BC862.toInt(), 0xFFE5CA77.toInt(), 0xFF6E8CE5.toInt(),
+        0xFF65AADD.toInt(), 0xFFFF885C.toInt(), 0xFFA695E7.toInt(), 0xFF7ED6A5.toInt(), 0xFFF6A46A.toInt()
+    )
+
+    private fun nickColor(name: String): Int {
+        var h = 0
+        for (c in name) h = 31 * h + c.code
+        return NICK_COLORS[Math.floorMod(h, NICK_COLORS.size)]
+    }
+
+    /** 节点级：AIO 页面 chrome（顶栏 / 输入栏 / 快捷条 / 引用卡 / 正文 / 昵称）。 */
+    private fun styleAioNode(v: View) {
+        val cls = v.javaClass.name
+        val id = idName(v)
+        when {
+            cls == N.AIO_TITLE -> styleTopBar(v)
+            cls.endsWith(N.INPUT_WRAPPER) -> styleInputSubtree(v)
+            cls.endsWith(N.PANEL_ICONS) -> {
+                takeOverBackground(v, ColorDrawable(Tg.BG_ELEVATED))
+                tintIcons(v, Tg.TEXT)
+            }
+            id == N.INPUT_ID || id == N.SEND_ID -> styleInputSubtree(v)
+            cls.endsWith(N.REPLY_CARD) -> styleReplyCard(v)
+            cls.endsWith(N.MSG_TEXT) -> {
+                if (inReplyCard(v)) {
+                    takeOverBackground(v, null)
+                    remember(v, Tg.TEXT2)
+                } else {
+                    styleMsgContent(v)
+                }
+            }
+            cls.endsWith(N.NICK_TEXT) && v is TextView -> {
+                val col = nickColor(v.text?.toString()?.trim().orEmpty())
+                remember(v, col)
+                guarded(true); try { v.textSize = 12.5f } catch (t: Throwable) { } finally { guarded(false) }
             }
         }
+    }
+
+    /** 条目级：一个 TemplateLayout = 一条消息（气泡 / 正文 / 时间 / 页面底色）。 */
+    private fun styleChatItem(root: View) {
+        applyChatBackground(root)
+        val isSelf = isSelfMessage(root)
+        walkLabels(root) { tv ->
+            when {
+                tv.javaClass.name.endsWith(N.MSG_TEXT) && !inReplyCard(tv) -> styleMsgContent(tv)
+                tv.javaClass.name.endsWith(N.NICK_TEXT) -> {
+                    remember(tv, nickColor(tv.text?.toString()?.trim().orEmpty()))
+                }
+                isChatTime(tv) -> remember(tv, Tg.TIME)
+            }
+        }
+        // 气泡容器：两态卡片（自己 OUTGOING / 对方 SURFACE_CHAT），圆角 14dp + 1dp 柔边
+        findDescendant(root) { it.javaClass.name.endsWith(N.BUBBLE_A) || it.javaClass.name.endsWith(N.BUBBLE_B) }
+            ?.let { styleBubble(it, isSelf) }
+    }
+
+    /** 页面底色：向上找 AIORecycleView（消息列表根）铺涂鸦壁纸。 */
+    private fun applyChatBackground(root: View) {
+        var p: View? = root.parent as? View
+        var hops = 0
+        while (p != null && hops < 12) {
+            if (p.javaClass.name.contains(N.AIO_LIST)) {
+                if (!wantedBg.containsKey(p)) takeOverBackground(p, WallpaperDrawable())
+                return
+            }
+            p = p.parent as? View
+            hops++
+        }
+    }
+
+    private fun styleBubble(bubble: View, isSelf: Boolean) {
+        val d = bubble.resources.displayMetrics.density
+        val bg = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 14 * d
+            setColor(if (isSelf) Tg.OUTGOING else Tg.SURFACE_CHAT)
+            setStroke(1, Tg.BUBBLE_STROKE)
+        }
+        takeOverBackground(bubble, bg)
+        guarded(true); try { bubble.clipToOutline = true } catch (t: Throwable) { } finally { guarded(false) }
+    }
+
+    /** 正文：TEXT 15sp，链接转 TG 蓝。 */
+    private fun styleMsgContent(v: View) {
+        if (v !is TextView) return
+        remember(v, Tg.TEXT)
+        guarded(true)
+        try {
+            if (v.textSize > 0f) v.textSize = 15f
+            recolorSpans(v)
+        } catch (t: Throwable) {
+        } finally { guarded(false) }
+    }
+
+    private fun recolorSpans(v: TextView) {
+        try {
+            val text = v.text as? android.text.Spanned ?: return
+            val sp = android.text.Spannable.Factory.getInstance().newSpannable(v.text)
+            for (s in sp.getSpans(0, sp.length, Any::class.java)) {
+                if (s is android.text.style.ClickableSpan) {
+                    sp.setSpan(
+                        android.text.style.ForegroundColorSpan(Tg.LINK),
+                        sp.getSpanStart(s), sp.getSpanEnd(s),
+                        sp.getSpanFlags(s)
+                    )
+                }
+            }
+            v.text = sp
+        } catch (t: Throwable) {
+        }
+    }
+
+    /** 顶栏：BG_ELEVATED 底 + 标题 TEXT + 成员数 TEXT2 13sp；向上把包裹容器一并刷色。 */
+    private fun styleTopBar(title: View) {
+        takeOverBackground(title, ColorDrawable(Tg.BG_ELEVATED))
+        recolorTextTree(title, Tg.TEXT)
+        findDescendant(title) { idName(it) == N.MEMBER_COUNT_ID && it is TextView }?.let { c ->
+            remember(c as TextView, Tg.TEXT2)
+        }
+        var cur: View? = title
+        var hops = 0
+        while (cur != null && hops < 4) {
+            if (cur.height in 1..420) takeOverBackground(cur, ColorDrawable(Tg.BG_ELEVATED))
+            cur = cur.parent as? View
+            hops++
+        }
+    }
+
+    /** 输入栏：输入框胶囊 + "Message" 占位 + 发送键蓝胶囊；整栏 BG_ELEVATED。 */
+    private fun styleInputSubtree(root: View) {
+        val edit = findDescendant(root) { it is android.widget.EditText && idName(it) == N.INPUT_ID } as? android.widget.EditText
+            ?: root as? android.widget.EditText
+        if (edit != null) {
+            takeOverBackground(edit, capsule(Tg.SURFACE))
+            guarded(true)
+            try {
+                edit.hint = "Message"
+                edit.setTextColor(Tg.TEXT)
+                edit.setHintTextColor(Tg.TEXT2)
+            } catch (t: Throwable) {
+            } finally { guarded(false) }
+            wantedText[edit] = { Tg.TEXT }
+        }
+        val send: View? = findDescendant(root) { idName(it) == N.SEND_ID }
+        if (send is TextView) {
+                takeOverBackground(send, capsule(Tg.ACCENT))
+                remember(send, Tg.TEXT)
+        }
+        (findDescendant(root) { it.javaClass.name.endsWith(N.INPUT_WRAPPER) } ?: root).let { wrapper ->
+            takeOverBackground(wrapper, ColorDrawable(Tg.BG_ELEVATED))
+            if (wrapper is ViewGroup) {
+                for (i in 0 until wrapper.childCount) {
+                    val c = wrapper.getChildAt(i)
+                    if (c is ViewGroup && c !== edit && c !== send && findDescendant(c) { it === edit || it === send } == null) {
+                        takeOverBackground(c, ColorDrawable(Tg.BG_ELEVATED))
+                    }
+                }
+            }
+        }
+    }
+
+    /** 引用卡：圆角 SURFACE + 左侧强调竖条；卡内名字 ACCENT、摘要 TEXT2。 */
+    private fun styleReplyCard(v: View) {
+        takeOverBackground(v, ReplyCardDrawable(v.resources.displayMetrics.density))
+        guarded(true); try { v.clipToOutline = true } catch (t: Throwable) { } finally { guarded(false) }
+        if (v is ViewGroup) styleReplyTexts(v)
+    }
+
+    private fun styleReplyTexts(v: View) {
+        val cls = v.javaClass.name
+        when {
+            cls.endsWith("MosaicTextView") && v is TextView -> remember(v, Tg.ACCENT)
+            cls.endsWith("QUIBlendTextView") && v is TextView -> remember(v, Tg.TEXT2)
+            cls.endsWith(N.MSG_TEXT) && v is TextView -> { remember(v, Tg.TEXT2); takeOverBackground(v, null) }
+        }
+        if (v is ViewGroup) for (i in 0 until v.childCount) styleReplyTexts(v.getChildAt(i))
+    }
+
+    private fun inReplyCard(v: View): Boolean {
+        var cur: View? = v
+        var hops = 0
+        while (cur != null && hops < 8) {
+            if (cur.javaClass.name.endsWith(N.REPLY_CARD)) return true
+            cur = cur.parent as? View
+            hops++
+        }
+        return false
+    }
+
+    /** QQ 把自己的消息右对齐：头像或气泡中心落在屏幕右半边即判为自己。 */
+    private fun isSelfMessage(root: View): Boolean = try {
+        val w = root.width.takeIf { it > 0 } ?: return false
+        val rootLoc = IntArray(2); root.getLocationOnScreen(rootLoc)
+        val bubble = findDescendant(root) { it.javaClass.name.endsWith(N.BUBBLE_A) || it.javaClass.name.endsWith(N.BUBBLE_B) }
+            ?: findDescendant(root) { it.javaClass.name.endsWith(N.MSG_TEXT) } ?: return false
+        val bl = IntArray(2); bubble.getLocationOnScreen(bl)
+        bl[0] + bubble.width / 2 - rootLoc[0] > w / 2
+    } catch (t: Throwable) { false }
+
+    private fun isChatTime(tv: TextView): Boolean {
+        val t = tv.text?.toString()?.trim() ?: return false
+        return t.length <= 12 && CHAT_TIME.matches(t)
     }
 
     private fun walkLabels(v: View, fn: (TextView) -> Unit) {
@@ -488,14 +708,90 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         if (v is ViewGroup) for (i in 0 until v.childCount) walkLabels(v.getChildAt(i), fn)
     }
 
-    private fun isTimeLabel(tv: TextView): Boolean {
-        val t = tv.text?.toString()?.trim() ?: return false
-        return Regex("^\\d{1,2}:\\d{2}$").matches(t)
+    private fun recolorTextTree(v: View, color: Int) {
+        if (v is TextView && !v.text.isNullOrBlank()) remember(v, color)
+        if (v is ViewGroup) for (i in 0 until v.childCount) recolorTextTree(v.getChildAt(i), color)
+    }
+
+    private fun tintIcons(v: View, color: Int) {
+        if (v is android.widget.ImageView) {
+            guarded(true)
+            try { v.setColorFilter(color) } catch (t: Throwable) { } finally { guarded(false) }
+        }
+        if (v is ViewGroup) for (i in 0 until v.childCount) tintIcons(v.getChildAt(i), color)
+    }
+
+    private fun capsule(color: Int): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.RECTANGLE
+        cornerRadius = 22 * android.content.res.Resources.getSystem().displayMetrics.density
+        setColor(color)
+    }
+
+    private fun findDescendant(root: View, pred: (View) -> Boolean): View? {
+        if (pred(root)) return root
+        if (root is ViewGroup) for (i in 0 until root.childCount) findDescendant(root.getChildAt(i), pred)?.let { return it }
+        return null
     }
 
     private fun remember(tv: TextView, color: Int) {
         wantedText[tv] = { color }
         guarded(true)
         try { tv.setTextColor(color) } catch (t: Throwable) { } finally { guarded(false) }
+    }
+
+    /** TG 风格涂鸦壁纸：页面底色 + 极淡图案（圆 / 圆角矩形 / 十字 / 弧），纯代码无图片资源，每帧读色板。 */
+    private class WallpaperDrawable : Drawable() {
+        private val base = android.graphics.Paint()
+        private val line = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE; strokeWidth = 2f
+        }
+        private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.FILL }
+        private val cell = 96f
+        private val seedPattern = intArrayOf(0, 1, 2, 0, 3, 1, 2, 1, 0, 3, 2, 0, 1, 3, 0, 2)
+        override fun draw(canvas: android.graphics.Canvas) {
+            base.color = Tg.BG; line.color = Tg.DOODLE_LINE; fill.color = Tg.DOODLE_FILL
+            val b = bounds
+            canvas.drawRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), base)
+            val cols = (b.width() / cell).toInt() + 2
+            val rows = (b.height() / cell).toInt() + 2
+            for (r in 0 until rows) for (c in 0 until cols) {
+                val p = seedPattern[(r * 7 + c * 3) % seedPattern.size]
+                val cx = b.left + c * cell + cell / 2f
+                val cy = b.top + r * cell + cell / 2f + ((c * 37 + r * 53) % 21 - 10)
+                when (p) {
+                    0 -> canvas.drawCircle(cx, cy, 13f, line)
+                    1 -> {
+                        canvas.drawRoundRect(cx - 15f, cy - 10f, cx + 15f, cy + 10f, 6f, 6f, line)
+                        canvas.drawCircle(cx - 5f, cy, 2.5f, fill); canvas.drawCircle(cx + 5f, cy, 2.5f, fill)
+                    }
+                    2 -> { canvas.drawLine(cx - 10f, cy, cx + 10f, cy, line); canvas.drawLine(cx, cy - 10f, cx, cy + 10f, line) }
+                    else -> {
+                        val path = android.graphics.Path()
+                        path.moveTo(cx - 12f, cy + 6f); path.quadTo(cx - 2f, cy - 14f, cx + 12f, cy + 6f)
+                        canvas.drawPath(path, line)
+                    }
+                }
+            }
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    /** 引用卡背景：圆角 SURFACE + 左侧 3dp 强调色竖条。 */
+    private class ReplyCardDrawable(private val d: Float) : Drawable() {
+        private val base = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        private val bar = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+        override fun draw(canvas: android.graphics.Canvas) {
+            base.color = Tg.SURFACE; bar.color = Tg.ACCENT
+            val b = bounds
+            canvas.drawRoundRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), 10 * d, 10 * d, base)
+            canvas.drawRect(b.left.toFloat(), b.top.toFloat(), b.left + 3 * d, b.bottom.toFloat(), bar)
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
     }
 }
