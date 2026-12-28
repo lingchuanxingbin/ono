@@ -220,8 +220,6 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
                 } catch (t: Throwable) {
                     Logger.e("[TGStyle] styleNode failed: $t")
                 }
-                    // 单个视图失败不影响其它
-                }
             }
         })
     }
