@@ -152,7 +152,7 @@ internal class TgBubbleDrawable(private val isOut: Boolean, private var topNear:
             // LEFT-BOTTOM <- RIGHT-BOTTOM
             if (drawFullBottom) {
                 val radToUse = rad
-                path.moveTo(b.right - tdp(2.6f), (b.bottom - padding).toFloat())
+                path.moveTo(b.right - tdpf(2.6f), (b.bottom - padding).toFloat())
                 path.lineTo((b.left + padding + radToUse).toFloat(), (b.bottom - padding).toFloat())
                 rect.set((b.left + padding).toFloat(), (b.bottom - padding - radToUse * 2).toFloat(), (b.left + padding + radToUse * 2).toFloat(), (b.bottom - padding).toFloat())
                 path.arcTo(rect, 90f, 90f, false)
@@ -187,7 +187,7 @@ internal class TgBubbleDrawable(private val isOut: Boolean, private var topNear:
             // 接收：镜像
             if (drawFullBottom) {
                 val radToUse = rad
-                path.moveTo((b.left + tdp(2.6f)).toFloat(), (b.bottom - padding).toFloat())
+                path.moveTo(b.left + tdpf(2.6f), (b.bottom - padding).toFloat())
                 path.lineTo((b.right - padding - radToUse).toFloat(), (b.bottom - padding).toFloat())
                 rect.set((b.right - padding - radToUse * 2).toFloat(), (b.bottom - padding - radToUse * 2).toFloat(), (b.right - padding).toFloat(), (b.bottom - padding).toFloat())
                 path.arcTo(rect, 90f, -90f, false)

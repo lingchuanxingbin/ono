@@ -3,6 +3,7 @@ package moe.ono.hooks.item.beautify
 import android.app.Activity
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.Canvas
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -669,7 +670,6 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         }
 
         // 对齐：发出靠右（TG 发出消息右对齐，右侧留 dp(3)+dp(6) 尾巴区）
-        (root as? ViewGroup)?.gravity = if (meta.isOut) Gravity.END else Gravity.START
     }
 
     /** 气泡内右下角的时间（drawTimeInternal：timeY = layoutHeight - dp(pinned?7.5f:6.5f) - timeH；timeX = bgWidth - dp(9) - timeW）。 */
@@ -682,9 +682,13 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
             t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, TgText.TIME_SIZE_DP)
             t.includeFontPadding = false
             // 叠在气泡右下角之上：用 tv 的父容器（FrameLayout/RelativeLayout 均可）做 overlay
-            (tv.parent as? ViewGroup)?.addView(t, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { lp ->
-                lp.gravity = if (meta.isOut) Gravity.END else Gravity.START
-            })
+            val tvParent = tv.parent as? ViewGroup
+            val lp = when (tvParent) {
+                is android.widget.FrameLayout -> android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { gravity = if (meta.isOut) Gravity.END else Gravity.START }
+                is android.widget.LinearLayout -> android.widget.LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                else -> ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            }
+            tvParent?.addView(t, lp)
             root.setTag(TAG_TIME_VIEW, t)
         }
         t.text = timeText
