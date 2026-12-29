@@ -419,6 +419,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
                         val tv = param.thisObject as? TextView ?: return
                         if (inGuard()) return
                         // 已记忆 → 重刷；未记忆但命中目标 → 就地记忆并上色（同一发现逻辑）
+                        hideBadgeIfNeeded(tv)
                         val role = wantedText[tv]
                         if (role == null) {
                             styleLabel(tv)
@@ -717,17 +718,21 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
 
     private fun hideLevelBadges(root: View, body: TextView) {
         fun walk(v: View) {
-            if (v is TextView && v !== body) {
-                val t = v.text?.toString()?.trim() ?: ""
-                if (Regex("^LV\\d+").containsMatchIn(t) || t.contains("等级")) {
-                    hideRow(v)
-                    val p = v.parent as? View
-                    if (p is ViewGroup && p.javaClass.name.endsWith("FrameLayout")) hideRow(p)
-                }
-            }
+            if (v is TextView && v !== body) hideBadgeIfNeeded(v)
             if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
         }
         walk(root)
+    }
+
+    /** 等级徽章（如 LV56 至尊主人）不是消息正文；TG 无此元素，setText 时立即处理，避免晚绑定/复用又显示。 */
+    private fun hideBadgeIfNeeded(tv: TextView) {
+        val t = tv.text?.toString()?.trim() ?: return
+        val isBadge = Regex("^LV\\d+").containsMatchIn(t) || t.contains("等级")
+        if (!isBadge) return
+        if (idName(tv)?.endsWith("mjv") == true) return // 正文 id，防止把正文误当等级
+        hideRow(tv)
+        val p = tv.parent as? View
+        if (p is ViewGroup && p.javaClass.name.endsWith("FrameLayout")) hideRow(p)
     }
 
     /** 同一会话里的整点独立时间行（如 21:06）在 TG 中不存在：时间已画进气泡。 */
