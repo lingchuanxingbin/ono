@@ -49,6 +49,7 @@ import moe.ono.hooks.item.sigma.QQSurnamePredictor
 import moe.ono.hostInfo
 import moe.ono.isInHostProcess
 import moe.ono.ui.ThemeAttrUtils
+import moe.ono.hooks.ui.SugarTheme
 import moe.ono.ui.view.BgEffectPainter
 import moe.ono.util.Utils.convertTimestampToDate
 import moe.ono.util.Utils.jump
@@ -149,6 +150,12 @@ open class OUOSettingActivity : BaseActivity() {
         mAppToolBar = findViewById(R.id.topAppBar)
         mAppBarLayout.background = mAppToolBar.background
         setSupportActionBar(mAppToolBar)
+        SugarTheme.applyActivity(this, mAppToolBar, binding.root, mAppBarLayout)
+        supportFragmentManager.registerFragmentLifecycleCallbacks(object : androidx.fragment.app.FragmentManager.FragmentLifecycleCallbacks() {
+            override fun onFragmentResumed(fm: androidx.fragment.app.FragmentManager, f: androidx.fragment.app.Fragment) {
+                binding.settings.post { SugarTheme.tintPreferences(binding.settings) }
+            }
+        }, false)
         requestTranslucentStatusBar()
         mAppBarLayout.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
             mAppBarLayoutHeight = bottom - top
@@ -212,6 +219,24 @@ open class OUOSettingActivity : BaseActivity() {
             }
         }
 
+        private fun showSugarSign() {
+            val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.CHINA).format(java.util.Date())
+            val seed = day.toLongOrNull() ?: 0L
+            val sugar = 60 + ((seed * 7 + 13) % 41).toInt()
+            val message = when {
+                sugar >= 95 -> "甜度修炼满级：今天适合把喜欢的东西都贴贴一遍 🍬"
+                sugar >= 85 -> "甜度超标：宜喝奶茶、看塔菲、给群友发糖。"
+                sugar >= 70 -> "糖分充足：普通的好日子，也值得被记录。"
+                else -> "糖分待补充：先吃一颗糖，再继续冲浪。"
+            }
+            MaterialAlertDialogBuilder(requireContext())
+                .setTitle("今日糖分签")
+                .setIcon(R.drawable.taffy_face)
+                .setMessage("甜度 $sugar% · $message")
+                .setPositiveButton("收下糖分") { _, _ -> }
+                .show()
+        }
+
         override fun onPreferenceTreeClick(preference: Preference): Boolean {
             val key = preference.key
             when (key) {
@@ -225,6 +250,10 @@ open class OUOSettingActivity : BaseActivity() {
                 }
                 "build_time", "build_uuid", "version","prek_enable_log", "hook_priority" -> {
                     return super.onPreferenceTreeClick(preference)
+                }
+                "sugar_sign" -> {
+                    showSugarSign()
+                    return true
                 }
             }
 
@@ -329,23 +358,9 @@ open class OUOSettingActivity : BaseActivity() {
    * Hyper OS 2.0 !
    * */
     private fun setHyperBackground() {
+        // 糖人皮肤：去掉原 HyperOS 液态背景，改用塔菲浅粉底，避免与渐变顶栏叠加。
         val contentView = findViewById<ViewGroup>(android.R.id.content)
-
-        contentView.setBackgroundColor(getColor(R.color.bg))
-        mBgEffectView = LayoutInflater.from(this).inflate(R.layout.layout_effect_bg, contentView, false)
-        contentView.addView(mBgEffectView, 0)
-        mBgEffectView = contentView.findViewById(R.id.bgEffectView)
-
-        mBgEffectView.post {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                mBgEffectPainter = BgEffectPainter(hostInfo.application)
-                val isThemeLightMode = resources.getBoolean(R.bool.is_night_mode)
-                mBgEffectPainter.showRuntimeShader(hostInfo.application, mBgEffectView, binding.topAppBar, isThemeLightMode)
-            }
-
-            mHandler.post(runnableBgEffect)
-        }
-
+        contentView.setBackgroundColor(SugarTheme.BG)
     }
 
     class SettingsFragmentNextStep(private val t: String) : PreferenceFragmentCompat() {
