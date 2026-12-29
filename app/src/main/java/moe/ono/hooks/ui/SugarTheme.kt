@@ -9,8 +9,6 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
-import androidx.core.view.ViewCompat
-import androidx.preference.R as PrefR
 
 /**
  * 糖人（塔菲）皮肤：主粉 / 粉面 / 浅底 / 深玫瑰文字 / 橙色点缀。
@@ -45,7 +43,7 @@ object SugarTheme {
         shape = GradientDrawable.RECTANGLE
         color = CARD
         cornerRadius = dp(c, radiusDp).toFloat()
-        setStroke(dp(c, 1), 0x22F48FB1)
+        setStroke(dp(c, 1), ColorStateList.valueOf(0x22F48FB1))
     }
 
     fun bubble(c: Context, color: Int = PINK_LIGHT): GradientDrawable = GradientDrawable().apply {
@@ -61,8 +59,8 @@ object SugarTheme {
         appBar.background = headerGradient(activity)
         toolbar.setTitleTextColor(Color.WHITE)
         toolbar.setSubtitleTextColor(0xEEFFFFFF.toInt())
-        toolbar.navigationIcon?.let { ViewCompat.setTint(it, Color.WHITE) }
-        toolbar.overflowIcon?.let { ViewCompat.setTint(it, Color.WHITE) }
+        toolbar.navigationIcon?.setTint(Color.WHITE)
+        toolbar.overflowIcon?.setTint(Color.WHITE)
         val lp = toolbar.layoutParams
         lp?.let {
             val m = dp(activity, 10)
@@ -75,9 +73,10 @@ object SugarTheme {
     /** 给 preference 行的标题/说明上色；保留开关默认行为。 */
     fun tintPreferences(root: View) {
         if (root is TextView) {
+            val pkg = root.context.packageName
             when (root.id) {
-                PrefR.id.title -> root.setTextColor(TEXT_PRIMARY)
-                PrefR.id.summary -> root.setTextColor(TEXT_SECONDARY)
+                root.resources.getIdentifier("title", "id", pkg) -> root.setTextColor(TEXT_PRIMARY)
+                root.resources.getIdentifier("summary", "id", pkg) -> root.setTextColor(TEXT_SECONDARY)
             }
         }
         if (root is ViewGroup) {
