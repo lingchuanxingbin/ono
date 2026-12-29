@@ -531,14 +531,16 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
     private fun registerMsgListener() {
         try {
             currentUin = try { moe.ono.util.QAppUtils.getCurrentUin().toLong() } catch (t: Throwable) { 0L }
-            // QQMessageViewListener 在本机 9.3.85 没被加载（日志无 API/监听QQMsgView更新），
-            // 直接用它对同版本可用的方法定位：AIOBubbleMsgItemVB.update(Int, Ignore, List, Bundle)。
-            val onMsgViewUpdate = moe.ono.reflex.MethodUtils
-                .create("com.tencent.mobileqq.aio.msglist.holder.AIOBubbleMsgItemVB")
-                .returnType(Void.TYPE)
-                .params(Int::class.java, moe.ono.reflex.Ignore::class.java, List::class.java, android.os.Bundle::class.java)
-                .first()
-            XposedBridge.hookMethod(onMsgViewUpdate, object : XC_MethodHook() {
+            val cls = XposedHelpers.findClass("com.tencent.mobileqq.aio.msglist.holder.AIOBubbleMsgItemVB", qqClassLoader)
+            // 一次性把方法签名打进日志，方便在 9.3.85 上确认真正的更新入口
+            try {
+                cls.declaredMethods.forEach { m ->
+                    Logger.i("[TGStyle] m ${m.name}(${m.parameterTypes.joinToString(",") { it.simpleName }}) -> ${m.returnType.simpleName}")
+                }
+            } catch (t: Throwable) {
+                Logger.e("[TGStyle] dump methods failed: $t")
+            }
+            val hookObj = object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     try {
                         val thisObject = param.thisObject ?: return
@@ -557,8 +559,12 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
                         Logger.e("[TGStyle] msg metadata failed: $t")
                     }
                 }
-            })
-            Logger.i("[TGStyle] msg hook installed")
+            }
+            var n = 0
+            for (name in arrayOf("handleUIState", "onMsgViewUpdate", "update")) {
+                try { XposedBridge.hookAllMethods(cls, name, hookObj); n++ } catch (t: Throwable) { }
+            }
+            Logger.i("[TGStyle] msg hook installed on $n names")
         } catch (t: Throwable) {
             Logger.e("[TGStyle] registerMsgListener failed: $t")
         }
