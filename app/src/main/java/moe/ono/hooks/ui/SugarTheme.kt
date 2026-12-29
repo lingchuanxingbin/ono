@@ -41,7 +41,7 @@ object SugarTheme {
 
     fun card(c: Context, radiusDp: Int = 18): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        color = CARD
+        setColor(CARD)
         cornerRadius = dp(c, radiusDp).toFloat()
         setStroke(dp(c, 1), ColorStateList.valueOf(0x22F48FB1))
     }
