@@ -548,9 +548,9 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
                         val aioMsgItem = moe.ono.reflex.FieldUtils.create(thisObject)
                             .fieldType(moe.ono.reflex.ClassUtils.findClass("com.tencent.mobileqq.aio.msg.AIOMsgItem"))
                             .firstValue<Any>(thisObject) ?: return
-                        val msgRecord = moe.ono.reflex.MethodUtils.create(aioMsgItem.javaClass)
+                        val msgRecord: Any? = moe.ono.reflex.MethodUtils.create(aioMsgItem.javaClass)
                             .methodName("getMsgRecord")
-                            .callFirst(aioMsgItem)
+                            .callFirst<Any>(aioMsgItem)
                         val rec = msgRecord as? com.tencent.qqnt.kernel.nativeinterface.MsgRecord ?: return
                         onMessageView(msgView, rec)
                     } catch (t: Throwable) {
