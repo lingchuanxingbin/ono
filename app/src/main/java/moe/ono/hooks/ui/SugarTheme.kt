@@ -1,15 +1,15 @@
 package moe.ono.hooks.ui
 
 import android.content.Context
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
+import moe.ono.ui.theme.OnoPalette
+import moe.ono.ui.theme.OnoTokens
 
 /**
  * 糖人（塔菲）皮肤：主粉 / 粉面 / 浅底 / 深玫瑰文字 / 橙色点缀。
@@ -28,26 +28,33 @@ object SugarTheme {
     const val TEXT_TERTIARY = 0xFFCBB6BF.toInt()
     const val ACCENT = 0xFFFFC000.toInt()
 
+    /** The legacy shell forces Theme.Ono.Sugar (light), so it always uses the light tokens. */
+    fun palette(@Suppress("UNUSED_PARAMETER") context: Context): OnoPalette = OnoTokens.taffyLight
+
     fun dp(c: Context, v: Int): Int = TypedValue.applyDimension(
         TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), c.resources.displayMetrics
     ).toInt()
 
-    fun headerGradient(c: Context): GradientDrawable = GradientDrawable(
+    fun headerGradient(c: Context): GradientDrawable {
+        val p = palette(c)
+        return GradientDrawable(
         GradientDrawable.Orientation.TL_BR,
-        intArrayOf(PINK_LIGHT, PINK)
+        intArrayOf(p.heroStart, p.heroEnd)
     ).apply {
         val r = dp(c, 20).toFloat()
         cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
     }
-
-    fun card(c: Context, radiusDp: Int = 18): GradientDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        setColor(CARD)
-        cornerRadius = dp(c, radiusDp).toFloat()
-        setStroke(dp(c, 1), ColorStateList.valueOf(0x22F48FB1))
     }
 
-    fun bubble(c: Context, color: Int = PINK_LIGHT): GradientDrawable = GradientDrawable().apply {
+    fun card(c: Context, radiusDp: Int = 18): GradientDrawable = GradientDrawable().apply {
+        val p = palette(c)
+        shape = GradientDrawable.RECTANGLE
+        setColor(p.surface)
+        cornerRadius = dp(c, radiusDp).toFloat()
+        setStroke(dp(c, 1), p.border)
+    }
+
+    fun bubble(c: Context, color: Int = palette(c).accent): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
         setColor(color)
         cornerRadius = dp(c, 34).toFloat()
@@ -55,18 +62,22 @@ object SugarTheme {
 
     /** 把设置页换成塔菲皮肤：浅粉底 + 渐变顶栏 + 白色圆角控件卡片。 */
     fun applyActivity(activity: android.app.Activity, toolbar: Toolbar, root: View, appBar: View) {
-        root.setBackgroundColor(BG)
-        toolbar.background = headerGradient(activity)
+        val p = palette(activity)
+        root.setBackgroundColor(p.background)
+        // The AppCompat toolbar lives inside AppBarLayout. Give the gradient to only
+        // the outer layout so we do not render a second "card inside the header".
+        toolbar.setBackgroundColor(Color.TRANSPARENT)
+        toolbar.elevation = 0f
+        appBar.elevation = 0f
         appBar.background = headerGradient(activity)
-        toolbar.setTitleTextColor(Color.WHITE)
-        toolbar.setSubtitleTextColor(0xEEFFFFFF.toInt())
-        toolbar.navigationIcon?.setTint(Color.WHITE)
-        toolbar.overflowIcon?.setTint(Color.WHITE)
+        toolbar.setTitleTextColor(p.heroText)
+        toolbar.setSubtitleTextColor(p.heroText)
+        toolbar.navigationIcon?.setTint(p.heroText)
+        toolbar.overflowIcon?.setTint(p.heroText)
         val lp = toolbar.layoutParams
         lp?.let {
-            val m = dp(activity, 10)
             if (it is ViewGroup.MarginLayoutParams) {
-                it.setMargins(m, m, m, 0)
+                it.setMargins(0, 0, 0, 0)
             }
         }
     }
@@ -80,9 +91,8 @@ object SugarTheme {
                 root.resources.getIdentifier("summary", "id", pkg) -> root.setTextColor(TEXT_SECONDARY)
             }
         }
-        if (root is ImageView) {
-            root.imageTintList = ColorStateList.valueOf(PINK)
-        }
+        // Do not tint every ImageView: the "今日糖分签" preference icon is the
+        // full-colour taffy avatar and used to turn into a flat pink circle.
         if (root is ViewGroup) {
             for (i in 0 until root.childCount) tintPreferences(root.getChildAt(i))
         }

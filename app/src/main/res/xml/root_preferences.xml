@@ -64,6 +64,14 @@
             android:persistent="false"
             />
 
+        <rikka.material.preference.MaterialSwitchPreference
+            android:icon="@drawable/ic_baseline_border_color_24"
+            android:key="native_taffy_ui"
+            android:title="原生设置页（推荐）"
+            android:summary="关闭后回到经典 Material 设置页"
+            android:defaultValue="true"
+            android:persistent="false"
+            />
 
     </PreferenceCategory>
 

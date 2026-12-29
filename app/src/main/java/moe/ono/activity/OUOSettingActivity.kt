@@ -20,7 +20,6 @@ import androidx.annotation.CallSuper
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import com.google.android.material.appbar.AppBarLayout
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import moe.ono.BuildConfig
 import moe.ono.R
 import moe.ono.config.ConfigManager
@@ -49,6 +48,10 @@ import moe.ono.hostInfo
 import moe.ono.isInHostProcess
 import moe.ono.ui.ThemeAttrUtils
 import moe.ono.hooks.ui.SugarTheme
+import moe.ono.ui.kit.SettingsActions
+import moe.ono.ui.kit.TaffySettingsPage
+import moe.ono.ui.kit.TaffySettingsUi
+import moe.ono.ui.kit.TaffyUi
 import moe.ono.ui.view.BgEffectPainter
 import moe.ono.util.Utils.convertTimestampToDate
 import moe.ono.util.Utils.jump
@@ -69,6 +72,7 @@ import moe.ono.hooks.item.entertainment.FuckSport
 
 open class OUOSettingActivity : BaseActivity() {
     private var mAppBarLayoutHeight: Int = 0
+    private var usingNativeUi = false
     private val mPendingOnStartActions = ArrayList<Runnable>(4)
     private val mPendingOnResumeActions = ArrayList<Runnable>(4)
     private val mPendingActionsLock = Any()
@@ -112,6 +116,10 @@ open class OUOSettingActivity : BaseActivity() {
 
         val title = intent.getStringExtra("title")
         val subtitle = intent.getStringExtra("subtitle")
+
+        if (isNativeSettingsRequest(title)) {
+            return createNativeSettings(title, subtitle)
+        }
 
         super.doOnCreate(null)
         binding = ActivitySettingBinding.inflate(layoutInflater)
@@ -191,6 +199,62 @@ open class OUOSettingActivity : BaseActivity() {
         return true
     }
 
+    private fun isNativeSettingsRequest(title: String?): Boolean =
+        !TaffySettingsUi.isLegacy() &&
+            !intent.hasExtra(TARGET_FRAGMENT_KEY) &&
+            (title == null || title.isNotEmpty())
+
+    private fun createNativeSettings(title: String?, subtitle: String?): Boolean {
+        super.doOnCreate(null)
+        usingNativeUi = true
+        val page = TaffySettingsPage(this, title, subtitle)
+        setContentView(page.root)
+        window.setBackgroundDrawable(ColorDrawable(page.palette.background))
+        window.setSoftInputMode(
+            WindowManager.LayoutParams.SOFT_INPUT_STATE_UNSPECIFIED
+                    or WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+        )
+        requestTranslucentStatusBar()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            window.setDecorFitsSystemWindows(false)
+            val lightMask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+            window.insetsController?.setSystemBarsAppearance(
+                if (page.palette.dark) 0 else lightMask,
+                lightMask
+            )
+        } else {
+            var visibility = window.decorView.systemUiVisibility
+            val lightFlags = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+            visibility = if (page.palette.dark) {
+                visibility and lightFlags.inv()
+            } else {
+                visibility or lightFlags
+            }
+            window.decorView.systemUiVisibility = visibility
+        }
+        page.root.setOnApplyWindowInsetsListener { view, insets ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                val safe = insets.getInsets(
+                    android.view.WindowInsets.Type.systemBars() or
+                        android.view.WindowInsets.Type.displayCutout()
+                )
+                view.setPadding(safe.left, safe.top, safe.right, safe.bottom)
+            } else {
+                @Suppress("DEPRECATION")
+                view.setPadding(
+                    insets.systemWindowInsetLeft,
+                    insets.systemWindowInsetTop,
+                    insets.systemWindowInsetRight,
+                    insets.systemWindowInsetBottom
+                )
+            }
+            insets
+        }
+        page.root.requestApplyInsets()
+        return true
+    }
+
     class SettingsFragment : PreferenceFragmentCompat() {
         override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
             setPreferencesFromResource(R.xml.root_preferences, rootKey)
@@ -198,6 +262,7 @@ open class OUOSettingActivity : BaseActivity() {
             val buildTime = findPreference<Preference>("build_time")
             val buildUUID = findPreference<Preference>("build_uuid")
             val enableLog = findPreference<MaterialSwitchPreference>("prek_enable_log")
+            val nativeUi = findPreference<MaterialSwitchPreference>("native_taffy_ui")
             val hookPriority = findPreference<SimpleMenuPreference>("hook_priority")
             version?.setSummary(BuildConfig.VERSION_NAME)
             buildTime?.setSummary(convertTimestampToDate(BuildConfig.BUILD_TIMESTAMP))
@@ -206,6 +271,12 @@ open class OUOSettingActivity : BaseActivity() {
             enableLog?.setOnPreferenceChangeListener { _, newValue ->
                 val isEnabled = newValue as Boolean
                 ConfigManager.getDefaultConfig().edit().putBoolean(PrekEnableLog, isEnabled).apply()
+                true
+            }
+            nativeUi?.isChecked = !TaffySettingsUi.isLegacy()
+            nativeUi?.setOnPreferenceChangeListener { _, newValue ->
+                TaffySettingsUi.setLegacy(!(newValue as Boolean))
+                activity?.recreate()
                 true
             }
 
@@ -220,21 +291,7 @@ open class OUOSettingActivity : BaseActivity() {
         }
 
         private fun showSugarSign() {
-            val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.CHINA).format(java.util.Date())
-            val seed = day.toLongOrNull() ?: 0L
-            val sugar = 60 + ((seed * 7 + 13) % 41).toInt()
-            val message = when {
-                sugar >= 95 -> "甜度修炼满级：今天适合把喜欢的东西都贴贴一遍 🍬"
-                sugar >= 85 -> "甜度超标：宜喝奶茶、看塔菲、给群友发糖。"
-                sugar >= 70 -> "糖分充足：普通的好日子，也值得被记录。"
-                else -> "糖分待补充：先吃一颗糖，再继续冲浪。"
-            }
-            MaterialAlertDialogBuilder(requireContext())
-                .setTitle("今日糖分签")
-                .setIcon(R.drawable.taffy_face)
-                .setMessage("甜度 $sugar% · $message")
-                .setPositiveButton("收下糖分") { _, _ -> }
-                .show()
+            TaffyUi.showSugarSign(requireActivity())
         }
 
         override fun onPreferenceTreeClick(preference: Preference): Boolean {
@@ -271,6 +328,7 @@ open class OUOSettingActivity : BaseActivity() {
     }
 
     override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        if (usingNativeUi) return true
         super.onCreateOptionsMenu(menu)
         if (intent.getStringExtra("title") == null){
             menuInflater.inflate(R.menu.ouo_setting_menu, menu)
@@ -283,16 +341,17 @@ open class OUOSettingActivity : BaseActivity() {
         val id = item.itemId
         if (id == R.id.menu_remove_all_method_signature) {
 
-            MaterialAlertDialogBuilder(this)
-                .setTitle("确定重新适配宿主吗？")
-                .setMessage("这可能会花费一些时间。")
-                .setPositiveButton("确定") { _: DialogInterface?, _: Int ->
+            TaffyUi.confirm(
+                this,
+                SugarTheme.palette(this),
+                title = "确定重新适配宿主吗？",
+                message = "这可能会花费一些时间。",
+                positive = "确定"
+            ) {
                     Toasts.info(this, "重启QQ生效")
                     removeAllMethodSignature()
                     TargetManager.setIsNeedFindTarget(true)
-                }
-                .setNegativeButton("取消") { _: DialogInterface, _: Int -> }
-                .show()
+            }
 
         } else {
             return super@OUOSettingActivity.onOptionsItemSelected(item)
@@ -360,7 +419,7 @@ open class OUOSettingActivity : BaseActivity() {
     private fun setHyperBackground() {
         // 糖人皮肤：去掉原 HyperOS 液态背景，改用塔菲浅粉底，避免与渐变顶栏叠加。
         val contentView = findViewById<ViewGroup>(android.R.id.content)
-        contentView.setBackgroundColor(SugarTheme.BG)
+        contentView.setBackgroundColor(SugarTheme.palette(this).background)
     }
 
     class SettingsFragmentNextStep(private val t: String) : PreferenceFragmentCompat() {
@@ -425,51 +484,7 @@ open class OUOSettingActivity : BaseActivity() {
         }
 
         private fun handleItemClick(settingItem: SettingItem, isChecked: Boolean) {
-            ConfigManager.getDefaultConfig().edit().putBoolean("$PrekXXX${settingItem.path}", isChecked).apply()
-            val item = getItem(settingItem.clazz::class.java)
-            if (item is BaseSwitchFunctionHookItem) {
-                item.isEnabled = isChecked
-                if (isChecked){
-                    item.startLoad()
-                }
-                return
-            }
-
-            if (item is BaseClickableFunctionHookItem) {
-                when (item.path) {
-                    getItem(QQSurnamePredictor::class.java).path -> {
-                        showCFGDialogSurnamePredictor(item, requireContext())
-                    }
-                    getItem(StickerPanelEntry::class.java).path -> {
-                        showCFGDialogStickerPanelEntry(item, requireContext())
-                    }
-                    getItem(QQMessageTracker::class.java).path -> {
-                        showCFGDialogQQMessageTracker(item, requireContext())
-                    }
-                    getItem(SelfMessageReactor::class.java).path -> {
-                        showCFGDialogSelfMessageReactor(item, requireContext())
-                    }
-                    getItem(MessageEncryptor::class.java).path -> {
-                        showCFGDialogMessageEncryptor(item, requireContext())
-                    }
-                    getItem(QQBubbleRedirect::class.java).path -> {
-                        showCFGDialogQQBubbleRedirect(item, requireContext())
-                    }
-                    getItem(QQPacketHelperEntry::class.java).path -> {
-                        showCFGDialogQQPacketHelperEntry(item, requireContext())
-                    }
-                    getItem(FuckSport::class.java).path -> {
-                        FuckSport.showDialog(requireContext())
-                    }
-                    getItem(BottomShortcutMenu::class.java).path -> {
-                        BottomShortcutMenu.showCFGDialog(requireContext())
-                    }
-                    else -> {
-                        item.onClick(requireContext())
-                    }
-                }
-            }
-
+            SettingsActions.activate(requireContext(), settingItem, isChecked)
         }
     }
 
