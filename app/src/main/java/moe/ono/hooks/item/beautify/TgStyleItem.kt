@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -14,6 +15,7 @@ import de.robv.android.xposed.XposedBridge
 import de.robv.android.xposed.XposedHelpers
 import moe.ono.hooks._base.BaseSwitchFunctionHookItem
 import moe.ono.hooks._core.annotation.HookItem
+import moe.ono.hooks.base.api.QQMessageViewListener
 import moe.ono.util.Logger
 
 /**
@@ -80,8 +82,6 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         const val MSG_TEXT = "AIOMsgTextView"
         const val NICK_TEXT = "AIONickTextView"
         const val REPLY_CARD = "AIOReplyLinearLayout"
-        const val BUBBLE_A = "BubbleLayoutCompatPress"
-        const val BUBBLE_B = "SelectableRoundBubbleImageView"
         const val QUI_UTIL = "com.tencent.mobileqq.vas.theme.api.QUIUtil"
         const val TINT_MGR = "com.tencent.mobileqq.vas.theme.BusinessTintManager"
         const val INPUT_ID = "input"
@@ -108,11 +108,13 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
     override fun entry(classLoader: ClassLoader) {
         qqClassLoader = classLoader
         Tg.apply(isNightByUiMode())
+        TgPalette.apply(isNightByUiMode())
         try {
             installTokenHooks(classLoader)
             installAttachHook()
             installEnforcerHooks()
             installConfigChangeHook()
+            registerMsgListener()
             Logger.i("[TGStyle] entry done (initial=${if (Tg.dark) "dark" else "light"})")
         } catch (t: Throwable) {
             Logger.e("[TGStyle] entry failed: $t")
@@ -201,7 +203,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         val d = qqNightFromTokens(tokens) ?: isNight(lastAttached?.context ?: return)
         if (d != lastDark) {
             lastDark = d
-            Tg.apply(d)
+            Tg.apply(d); TgPalette.apply(d)
             reapplyAll()
             Logger.i("[TGStyle] tokens → ${if (d) "dark" else "light"}")
         }
@@ -243,7 +245,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         val d = isNight(v.context)
         if (lastDark == null) {
             lastDark = d
-            Tg.apply(d)
+            Tg.apply(d); TgPalette.apply(d)
             return
         }
         val now = System.currentTimeMillis()
@@ -251,7 +253,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         if (d == lastDark) return
         lastRefresh = now
         lastDark = d
-        Tg.apply(d)
+        Tg.apply(d); TgPalette.apply(d)
         restyleTree(v)
     }
 
@@ -447,7 +449,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
                     try {
                         refreshTokens()
                         val d = isNight(act)
-                        if (d != lastDark) { lastDark = d; Tg.apply(d) }
+                        if (d != lastDark) { lastDark = d; Tg.apply(d); TgPalette.apply(d) }
                         reapplyAll()
                         act.window?.decorView?.let { walk(it) }
                     } catch (t: Throwable) {
@@ -494,74 +496,81 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         if (v.id == View.NO_ID) null else v.resources.getResourceEntryName(v.id)
     } catch (t: Throwable) { null }
 
-    // ── 聊天页 AIO（0.2.0 PageStylers + ChatItemStyler 迁移） ─────────────────
+    // ── 聊天页 AIO：Telegram 真实实现（TgChat.kt）+ QQ 宿主适配 ─────────────
+    //
+    // 适配原则：几何/颜色/字号/分组规则全部来自 TgChat.kt（Telegram 原样）；
+    // 这里只负责"QQ 的哪个 View 对应 TG 的哪个角色"以及"从 MsgRecord 拿 isOut/date/sender"。
 
-    private val CHAT_TIME = Regex("^(\\d{1,2}:\\d{2}(:\\d{2})?|昨天.*|今天.*|星期[一二三四五六日天]|上午.*|下午.*|凌晨.*|中午.*|晚上.*)$")
-    private val NICK_COLORS = intArrayOf(
-        0xFFE17076.toInt(), 0xFFC86BE0.toInt(), 0xFF7BC862.toInt(), 0xFFE5CA77.toInt(), 0xFF6E8CE5.toInt(),
-        0xFF65AADD.toInt(), 0xFFFF885C.toInt(), 0xFFA695E7.toInt(), 0xFF7ED6A5.toInt(), 0xFFF6A46A.toInt()
-    )
-
-    private fun nickColor(name: String): Int {
-        var h = 0
-        for (c in name) h = 31 * h + c.code
-        return NICK_COLORS[Math.floorMod(h, NICK_COLORS.size)]
+    /** QQ 消息项里各角色（profile 9.3.85 实测 + uiautomator 校验）。 */
+    private object Q {
+        const val ITEM_ROOT = "com.tencent.qqnt.aio.holder.template.TemplateLayout"
+        const val MSG_TEXT = "AIOMsgTextView"          // id=mjv —— 既是正文也是气泡载体（QQ 9-patch 画在它身上）
+        const val NICK_TEXT = "AIONickTextView"        // id=mjy
+        const val AVATAR = "com.tencent.qqnt.aio.widget.AvatarContainer"  // id=mhh
+        const val TIME_STANDALONE = "com.tencent.biz.qui.blend.QUIBlendTextView" // 气泡下方居中的独立时间行
+        const val AIO_LIST = "AIORecycleView"
+        const val AIO_TITLE = "com.tencent.mobileqq.aio.widget.AIOTitleRelativeLayout"
+        const val INPUT_WRAPPER = "InterceptableRelativeLayout"
+        const val PANEL_ICONS = "PanelIconLinearLayout"
+        const val REPLY_CARD = "AIOReplyLinearLayout"
+        const val INPUT_ID = "input"
+        const val SEND_ID = "send_btn"
+        const val MEMBER_COUNT_ID = "3vy"
     }
 
-    /** 节点级：AIO 页面 chrome（顶栏 / 输入栏 / 快捷条 / 引用卡 / 正文 / 昵称）。 */
-    private fun styleAioNode(v: View) {
-        val cls = v.javaClass.name
-        val id = idName(v)
-        when {
-            cls == N.AIO_TITLE -> styleTopBar(v)
-            cls.endsWith(N.INPUT_WRAPPER) -> styleInputSubtree(v)
-            cls.endsWith(N.PANEL_ICONS) -> {
-                takeOverBackground(v, ColorDrawable(Tg.BG_ELEVATED))
-                tintIcons(v, Tg.TEXT)
-            }
-            id == N.INPUT_ID || id == N.SEND_ID -> styleInputSubtree(v)
-            cls.endsWith(N.REPLY_CARD) -> styleReplyCard(v)
-            cls.endsWith(N.MSG_TEXT) -> {
-                if (inReplyCard(v)) {
-                    takeOverBackground(v, null)
-                    if (v is TextView) remember(v, Tg.TEXT2)
-                } else {
-                    styleMsgContent(v)
+    // 每条消息的 Telegram 语义（由 ONO 的 MsgRecord 监听器填入），按根视图弱引用
+    private val itemMeta = java.util.Collections.synchronizedMap(java.util.WeakHashMap<View, TgMsg>())
+    // 已在 TemplateLayout 上处理过的 (root, msgSeq) —— 避免 RecyclerView 复用导致重复累加 padding
+    private val itemDone = java.util.Collections.synchronizedMap(java.util.WeakHashMap<View, Long>())
+    @Volatile private var currentUin: Long = 0
+
+    /** 列表内按顺序缓存的 (root → TgMsg)，用于 pinnedTop/pinnedBottom 的相邻判断。 */
+    private val ordered = java.util.Collections.synchronizedList(java.util.ArrayList<Pair<View, TgMsg>>())
+
+    private fun registerMsgListener() {
+        try {
+            currentUin = try { moe.ono.util.QAppUtils.getCurrentUin().toLong() } catch (t: Throwable) { 0L }
+            QQMessageViewListener.addMessageViewUpdateListener(this, object : QQMessageViewListener.OnChatViewUpdateListener {
+                override fun onViewUpdateAfter(msgItemView: View, msgRecord: Any) {
+                    try {
+                        val rec = msgRecord as? com.tencent.qqnt.kernel.nativeinterface.MsgRecord ?: return
+                        val isOut = rec.senderUin == currentUin && currentUin != 0L
+                        val m = TgMsg(isOut, rec.senderUin, rec.msgTime.toInt())
+                        itemMeta[msgItemView] = m
+                        itemDone.remove(msgItemView)
+                        synchronized(ordered) {
+                            ordered.removeAll { it.first === msgItemView }
+                            ordered.add(msgItemView to m)
+                        }
+                        styleChatItem(msgItemView)
+                    } catch (t: Throwable) {
+                        Logger.e("[TGStyle] onViewUpdateAfter failed: $t")
+                    }
                 }
-            }
-            cls.endsWith(N.NICK_TEXT) && v is TextView -> {
-                val col = nickColor(v.text?.toString()?.trim().orEmpty())
-                remember(v, col)
-                guarded(true); try { v.textSize = 12.5f } catch (t: Throwable) { } finally { guarded(false) }
-            }
+            })
+        } catch (t: Throwable) {
+            Logger.e("[TGStyle] registerMsgListener failed: $t")
         }
     }
 
-    /** 条目级：一个 TemplateLayout = 一条消息（气泡 / 正文 / 时间 / 页面底色）。 */
-    private fun styleChatItem(root: View) {
-        applyChatBackground(root)
-        val isSelf = isSelfMessage(root)
-        walkLabels(root) { tv ->
-            when {
-                tv.javaClass.name.endsWith(N.MSG_TEXT) && !inReplyCard(tv) -> styleMsgContent(tv)
-                tv.javaClass.name.endsWith(N.NICK_TEXT) -> {
-                    remember(tv, nickColor(tv.text?.toString()?.trim().orEmpty()))
-                }
-                isChatTime(tv) -> remember(tv, Tg.TIME)
-            }
+    /** 相邻消息（列表顺序）的 TgMsg，供 ChatActivity.getView 的分组规则使用。 */
+    private fun neighbours(root: View): Pair<TgMsg?, TgMsg?> {
+        synchronized(ordered) {
+            val idx = ordered.indexOfFirst { it.first === root }
+            if (idx < 0) return null to null
+            val prev = ordered.getOrNull(idx - 1)?.second
+            val next = ordered.getOrNull(idx + 1)?.second
+            return prev to next
         }
-        // 气泡容器：两态卡片（自己 OUTGOING / 对方 SURFACE_CHAT），圆角 14dp + 1dp 柔边
-        findDescendant(root) { it.javaClass.name.endsWith(N.BUBBLE_A) || it.javaClass.name.endsWith(N.BUBBLE_B) }
-            ?.let { styleBubble(it, isSelf) }
     }
 
-    /** 页面底色：向上找 AIORecycleView（消息列表根）铺涂鸦壁纸。 */
+    /** 页面底色：向上找 AIORecycleView，铺 Telegram 的纯色 wallpaper（默认主题无图案）。 */
     private fun applyChatBackground(root: View) {
         var p: View? = root.parent as? View
         var hops = 0
         while (p != null && hops < 12) {
-            if (p.javaClass.name.contains(N.AIO_LIST)) {
-                if (!wantedBg.containsKey(p)) takeOverBackground(p, WallpaperDrawable())
+            if (p.javaClass.name.contains(Q.AIO_LIST)) {
+                if (!wantedBg.containsKey(p)) takeOverBackground(p, TgWallpaperDrawable())
                 return
             }
             p = p.parent as? View
@@ -569,41 +578,150 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         }
     }
 
-    private fun styleBubble(bubble: View, isSelf: Boolean) {
-        val d = bubble.resources.displayMetrics.density
-        val bg = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 14 * d
-            setColor(if (isSelf) Tg.OUTGOING else Tg.SURFACE_CHAT)
-            setStroke(1, Tg.BUBBLE_STROKE)
-        }
-        takeOverBackground(bubble, bg)
-        guarded(true); try { bubble.clipToOutline = true } catch (t: Throwable) { } finally { guarded(false) }
-    }
+    /**
+     * 一条消息的完整 Telegram 化（ChatMessageCell 的 setMessageObject + onMeasure + draw 的 QQ 适配）。
+     * 顺序：页面底色 → 分组判定 → 气泡（TgBubbleDrawable 原样 Path）→ 正文/内距/最大宽 → 昵称行 → 时间 → 头像。
+     */
+    private fun styleChatItem(root: View) {
+        applyChatBackground(root)
+        val meta = itemMeta[root] ?: return
+        val (prev, next) = neighbours(root)
+        val pinnedTop = TgGrouping.pinnedTop(meta, prev)
+        val pinnedBottom = TgGrouping.pinnedBottom(meta, next)
 
-    /** 正文：TEXT 15sp，链接转 TG 蓝。 */
-    private fun styleMsgContent(v: View) {
-        if (v !is TextView) return
-        remember(v, Tg.TEXT)
+        val tv = findDescendant(root) { it.javaClass.name.endsWith(Q.MSG_TEXT) } as? TextView ?: return
+        val nick = findDescendant(root) { it.javaClass.name.endsWith(Q.NICK_TEXT) } as? TextView
+        val avatar = findDescendant(root) { it.javaClass.name.contains("AvatarContainer") || it.javaClass.name.endsWith("FaceView") }
+
+        // ── 气泡本体：QQ 把 9-patch 画在 AIOMsgTextView 自身 → 直接在该 TextView 上换成 TgBubbleDrawable
+        val bubble = TgBubbleDrawable(meta.isOut, pinnedTop, pinnedBottom)
+        bubble.setColor(if (meta.isOut) TgPalette.outBubble else TgPalette.inBubble)
+        takeOverBackground(tv, bubble)
+
+        // ── 内距（layoutTextXY）与最大宽（setMessageObject）
+        val padX = if (meta.isOut) TgText.PADDING_OUT_X_DP else if (pinnedBottom) TgText.PADDING_IN_X_PINNED_DP else TgText.PADDING_IN_X_DP
+        val density = tv.resources.displayMetrics.density
+        // 右侧额外留出时间列（TG：时间画在气泡内右下角，文本让位）
+        val timeWidth = tdp(46)
         guarded(true)
         try {
-            if (v.textSize > 0f) v.textSize = 15f
-            recolorSpans(v)
+            tv.setPadding(tdp(padX), tdp(TgText.PADDING_TOP_DP), tdp(padX) + timeWidth, tdp(TgText.PADDING_BOTTOM_DP))
+            // maxWidth = min(screenW, screenH) - dp(80 + (drawAvatar?42:0))
+            val dm = tv.resources.displayMetrics
+            val maxW = minOf(dm.widthPixels, dm.heightPixels) - tdp(TgText.MAX_WIDTH_MARGIN_NO_AVATAR_DP + if (!meta.isOut) 42 else 0)
+            tv.maxWidth = maxW
+            tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, TgText.FONT_SIZE_DP.toFloat())
+            tv.setTextColor(if (meta.isOut) TgPalette.messageTextOut else TgPalette.messageTextIn)
+            tv.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.NORMAL)
+            recolorSpans(tv)
         } catch (t: Throwable) {
         } finally { guarded(false) }
+        wantedText[tv] = { if (meta.isOut) TgPalette.messageTextOut else TgPalette.messageTextIn }
+
+        // ── 昵称行：仅 !pinnedTop && 群聊 && 接收 才显示（isNeedAuthorName）；TG 不显示任何等级徽章
+        if (nick != null) {
+            if (meta.isOut || pinnedTop) {
+                hideRow(nick)
+            } else {
+                showRow(nick)
+                val col = TgPalette.nameColors[Math.floorMod(meta.senderUin.toInt(), 7)]
+                remember(nick, col)
+                guarded(true)
+                try {
+                    nick.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, TgText.NAME_SIZE_DP)
+                    nick.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD)
+                    nick.setPadding(0, 0, 0, 0)
+                } catch (t: Throwable) {
+                } finally { guarded(false) }
+                // 同一行里的 LV/等级胶囊（id 为空、宽>100、文字含 LV）→ 隐藏；TG 无此元素
+                (nick.parent as? ViewGroup)?.let { row ->
+                    for (i in 0 until row.childCount) {
+                        val c = row.getChildAt(i)
+                        if (c !== nick && c is TextView && idName(c).isNullOrEmpty() && (c.text?.toString()?.contains("LV") == true || c.text?.toString()?.contains("等级") == true)) {
+                            hideRow(c)
+                        }
+                    }
+                }
+            }
+        }
+
+        // ── 头像：发出消息永不显示（needDrawAvatar 硬条件）；接收仅群聊显示，尺寸 dp(42)，x=dp(6)
+        if (avatar != null) {
+            if (meta.isOut) {
+                hideRow(avatar)
+            } else {
+                showRow(avatar)
+                avatar.layoutParams = avatar.layoutParams?.apply { width = tdp(TgText.AVATAR_SIZE_DP); height = tdp(TgText.AVATAR_SIZE_DP) }
+                (avatar.parent as? View)?.setPadding(tdp(TgText.AVATAR_X_DP), (avatar.parent as View).paddingTop, (avatar.parent as View).paddingRight, (avatar.parent as View).paddingBottom)
+            }
+        }
+
+        // ── 时间：QQ 独立居中时间行 → 隐藏；改由 TG 规则在气泡内右下角合成
+        findDescendant(root) { it.javaClass.name == Q.TIME_STANDALONE && isChatTime(it as? TextView) }?.let { hideRow(it) }
+        val timeView = ensureInlineTime(root, tv, meta, pinnedTop || pinnedBottom)
+
+        // ── 分组间距（ChatMessageCell L10215–10232 的净效果）：分组时上下贴紧，未分组底留 ~dp(12)
+        val topMargin = if (pinnedTop) 0 else tdp(10)
+        val bottomMargin = if (pinnedBottom) tdp(1) else tdp(12)
+        (root.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            lp.topMargin = topMargin; lp.bottomMargin = bottomMargin
+            root.layoutParams = lp
+        }
+
+        // 对齐：发出靠右（TG 发出消息右对齐，右侧留 dp(3)+dp(6) 尾巴区）
+        (root as? ViewGroup)?.gravity = if (meta.isOut) Gravity.END else Gravity.START
     }
 
+    /** 气泡内右下角的时间（drawTimeInternal：timeY = layoutHeight - dp(pinned?7.5f:6.5f) - timeH；timeX = bgWidth - dp(9) - timeW）。 */
+    private fun ensureInlineTime(root: View, tv: TextView, meta: TgMsg, pinned: Boolean): TextView? {
+        val existing = root.getTag(TAG_TIME_VIEW) as? TextView
+        val timeText = formatHHmm(meta.date)
+        val t = existing ?: TextView(tv.context).also { t ->
+            t.id = View.NO_ID
+            t.setTextColor(if (meta.isOut) TgPalette.outTimeText else TgPalette.inTimeText)
+            t.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, TgText.TIME_SIZE_DP)
+            t.includeFontPadding = false
+            // 叠在气泡右下角之上：用 tv 的父容器（FrameLayout/RelativeLayout 均可）做 overlay
+            (tv.parent as? ViewGroup)?.addView(t, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { lp ->
+                lp.gravity = if (meta.isOut) Gravity.END else Gravity.START
+            })
+            root.setTag(TAG_TIME_VIEW, t)
+        }
+        t.text = timeText
+        t.setTextColor(if (meta.isOut) TgPalette.outTimeText else TgPalette.inTimeText)
+        val d = tv.resources.displayMetrics.density
+        (t.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            // 与文本基线对齐：tg 的 timeY 相对气泡底 -dp(6.5)；这里相对 tv 底部
+            lp.bottomMargin = tdp(6.5f); lp.rightMargin = tdp(if (meta.isOut) 8 else 9); lp.leftMargin = tdp(if (meta.isOut) 8 else 9)
+            t.layoutParams = lp
+        }
+        t.bringToFront()
+        return t
+    }
+
+    private fun formatHHmm(epochSec: Int): String {
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = epochSec * 1000L }
+        return String.format(java.util.Locale.getDefault(), "%02d:%02d", cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE))
+    }
+
+    private fun hideRow(v: View) { guarded(true); try { v.visibility = View.GONE } catch (t: Throwable) { } finally { guarded(false) } }
+    private fun showRow(v: View) { guarded(true); try { if (v.visibility != View.VISIBLE) v.visibility = View.VISIBLE } catch (t: Throwable) { } finally { guarded(false) } }
+
+    private val CHAT_TIME = Regex("^(\\d{1,2}:\\d{2}(:\\d{2})?|昨天.*|今天.*|星期[一二三四五六日天]|上午.*|下午.*|凌晨.*|中午.*|晚上.*)$")
+    private fun isChatTime(tv: TextView?): Boolean {
+        val t = tv?.text?.toString()?.trim() ?: return false
+        return t.length <= 12 && CHAT_TIME.matches(t)
+    }
+
+    /** 正文里的链接（ClickableSpan）→ key_chat_messageLinkIn/Out。 */
     private fun recolorSpans(v: TextView) {
         try {
             val text = v.text as? android.text.Spanned ?: return
             val sp = android.text.Spannable.Factory.getInstance().newSpannable(v.text)
+            val link = if (itemMeta[v.parent?.parent ?: v]?.isOut == true) TgPalette.messageLinkOut else TgPalette.messageLinkIn
             for (s in sp.getSpans(0, sp.length, Any::class.java)) {
                 if (s is android.text.style.ClickableSpan) {
-                    sp.setSpan(
-                        android.text.style.ForegroundColorSpan(Tg.LINK),
-                        sp.getSpanStart(s), sp.getSpanEnd(s),
-                        sp.getSpanFlags(s)
-                    )
+                    sp.setSpan(android.text.style.ForegroundColorSpan(link), sp.getSpanStart(s), sp.getSpanEnd(s), sp.getSpanFlags(s))
                 }
             }
             v.text = sp
@@ -611,101 +729,90 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         }
     }
 
-    /** 顶栏：BG_ELEVATED 底 + 标题 TEXT + 成员数 TEXT2 13sp；向上把包裹容器一并刷色。 */
+    /** 节点级 chrome（顶栏 / 输入栏 / 快捷条 / 引用卡）—— 继续走发现路径。 */
+    private fun styleAioNode(v: View) {
+        val cls = v.javaClass.name
+        val id = idName(v)
+        when {
+            cls == Q.AIO_TITLE -> styleTopBar(v)
+            cls.endsWith(Q.INPUT_WRAPPER) -> styleInputSubtree(v)
+            cls.endsWith(Q.PANEL_ICONS) -> {
+                takeOverBackground(v, ColorDrawable(TgPalette.messagePanelBackground))
+                tintIcons(v, TgPalette.messagePanelIcons)
+            }
+            id == Q.INPUT_ID || id == Q.SEND_ID -> styleInputSubtree(v)
+            cls.endsWith(Q.REPLY_CARD) -> styleReplyCard(v)
+        }
+    }
+
+    /** 顶栏：key_chat_topPanelBackground + title 色 + 成员数 inTimeText（TG 用 action_bar_default_title / chats_message）。 */
     private fun styleTopBar(title: View) {
-        takeOverBackground(title, ColorDrawable(Tg.BG_ELEVATED))
-        recolorTextTree(title, Tg.TEXT)
-        findDescendant(title) { idName(it) == N.MEMBER_COUNT_ID && it is TextView }?.let { c ->
-            remember(c as TextView, Tg.TEXT2)
+        takeOverBackground(title, ColorDrawable(TgPalette.topPanelBackground))
+        recolorTextTree(title, TgPalette.topPanelTitle)
+        findDescendant(title) { idName(it) == Q.MEMBER_COUNT_ID && it is TextView }?.let { c ->
+            remember(c as TextView, TgPalette.inTimeText)
         }
         var cur: View? = title
         var hops = 0
         while (cur != null && hops < 4) {
-            if (cur.height in 1..420) takeOverBackground(cur, ColorDrawable(Tg.BG_ELEVATED))
+            if (cur.height in 1..420) takeOverBackground(cur, ColorDrawable(TgPalette.topPanelBackground))
             cur = cur.parent as? View
             hops++
         }
     }
 
-    /** 输入栏：输入框胶囊 + "Message" 占位 + 发送键蓝胶囊；整栏 BG_ELEVATED。 */
+    /** 输入栏：key_chat_messagePanelBackground；输入框 hint 色；发送键 = SendButton：dp(38) 圆角 dp(19)，色 key_chat_messagePanelSend。 */
     private fun styleInputSubtree(root: View) {
-        val edit = findDescendant(root) { it is android.widget.EditText && idName(it) == N.INPUT_ID } as? android.widget.EditText
+        val edit = findDescendant(root) { it is android.widget.EditText && idName(it) == Q.INPUT_ID } as? android.widget.EditText
             ?: root as? android.widget.EditText
         if (edit != null) {
-            takeOverBackground(edit, capsule(Tg.SURFACE))
+            takeOverBackground(edit, roundedRect(TgPalette.inBubble, 18f))
             guarded(true)
             try {
                 edit.hint = "Message"
-                edit.setTextColor(Tg.TEXT)
-                edit.setHintTextColor(Tg.TEXT2)
+                edit.setTextColor(TgPalette.messageTextIn)
+                edit.setHintTextColor(TgPalette.messagePanelHint)
             } catch (t: Throwable) {
             } finally { guarded(false) }
-            wantedText[edit] = { Tg.TEXT }
+            wantedText[edit] = { TgPalette.messageTextIn }
         }
-        val send: View? = findDescendant(root) { idName(it) == N.SEND_ID }
+        val send: View? = findDescendant(root) { idName(it) == Q.SEND_ID }
         if (send is TextView) {
-                takeOverBackground(send, capsule(Tg.ACCENT))
-                remember(send, Tg.TEXT)
+            // TG SendButton：dp(38)×dp(38)，圆角 dp(19)，背景 #229AF0，图标白色 —— QQ 这里是文字「发送」，按 TG 尺寸裁成圆
+            takeOverBackground(send, roundedRect(TgPalette.messagePanelSend, TgText.SEND_BUTTON_RADIUS_DP))
+            remember(send, 0xFFFFFFFF.toInt())
+            send.layoutParams = send.layoutParams?.apply { width = tdp(TgText.SEND_BUTTON_DP); height = tdp(TgText.SEND_BUTTON_DP) }
+            send.setPadding(0, 0, 0, 0)
+            send.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 11f)
         }
-        (findDescendant(root) { it.javaClass.name.endsWith(N.INPUT_WRAPPER) } ?: root).let { wrapper ->
-            takeOverBackground(wrapper, ColorDrawable(Tg.BG_ELEVATED))
+        (findDescendant(root) { it.javaClass.name.endsWith(Q.INPUT_WRAPPER) } ?: root).let { wrapper ->
+            takeOverBackground(wrapper, ColorDrawable(TgPalette.messagePanelBackground))
             if (wrapper is ViewGroup) {
                 for (i in 0 until wrapper.childCount) {
                     val c = wrapper.getChildAt(i)
                     if (c is ViewGroup && c !== edit && c !== send && findDescendant(c) { it === edit || it === send } == null) {
-                        takeOverBackground(c, ColorDrawable(Tg.BG_ELEVATED))
+                        takeOverBackground(c, ColorDrawable(TgPalette.messagePanelBackground))
                     }
                 }
             }
         }
     }
 
-    /** 引用卡：圆角 SURFACE + 左侧强调竖条；卡内名字 ACCENT、摘要 TEXT2。 */
+    /** 引用卡：key_chat_inReplyLine/outReplyLine 左竖条，名字 inReplyNameText。 */
     private fun styleReplyCard(v: View) {
-        takeOverBackground(v, ReplyCardDrawable(v.resources.displayMetrics.density))
-        guarded(true); try { v.clipToOutline = true } catch (t: Throwable) { } finally { guarded(false) }
+        val isOut = itemMeta[v.parent?.parent?.parent ?: v]?.isOut == true
+        takeOverBackground(v, ReplyCardDrawable(v.resources.displayMetrics.density, if (isOut) TgPalette.outReplyLine else TgPalette.inReplyLine, if (isOut) TgPalette.outBubble else TgPalette.inBubble))
         if (v is ViewGroup) styleReplyTexts(v)
     }
 
     private fun styleReplyTexts(v: View) {
         val cls = v.javaClass.name
         when {
-            cls.endsWith("MosaicTextView") && v is TextView -> remember(v, Tg.ACCENT)
-            cls.endsWith("QUIBlendTextView") && v is TextView -> remember(v, Tg.TEXT2)
-            cls.endsWith(N.MSG_TEXT) && v is TextView -> { remember(v, Tg.TEXT2); takeOverBackground(v, null) }
+            cls.endsWith("MosaicTextView") && v is TextView -> remember(v, TgPalette.inReplyNameText)
+            cls.endsWith("QUIBlendTextView") && v is TextView -> remember(v, TgPalette.inTimeText)
+            cls.endsWith(Q.MSG_TEXT) && v is TextView -> { remember(v, TgPalette.inTimeText); takeOverBackground(v, null) }
         }
         if (v is ViewGroup) for (i in 0 until v.childCount) styleReplyTexts(v.getChildAt(i))
-    }
-
-    private fun inReplyCard(v: View): Boolean {
-        var cur: View? = v
-        var hops = 0
-        while (cur != null && hops < 8) {
-            if (cur.javaClass.name.endsWith(N.REPLY_CARD)) return true
-            cur = cur.parent as? View
-            hops++
-        }
-        return false
-    }
-
-    /** QQ 把自己的消息右对齐：头像或气泡中心落在屏幕右半边即判为自己。 */
-    private fun isSelfMessage(root: View): Boolean = try {
-        val w = root.width.takeIf { it > 0 } ?: return false
-        val rootLoc = IntArray(2); root.getLocationOnScreen(rootLoc)
-        val bubble = findDescendant(root) { it.javaClass.name.endsWith(N.BUBBLE_A) || it.javaClass.name.endsWith(N.BUBBLE_B) }
-            ?: findDescendant(root) { it.javaClass.name.endsWith(N.MSG_TEXT) } ?: return false
-        val bl = IntArray(2); bubble.getLocationOnScreen(bl)
-        bl[0] + bubble.width / 2 - rootLoc[0] > w / 2
-    } catch (t: Throwable) { false }
-
-    private fun isChatTime(tv: TextView): Boolean {
-        val t = tv.text?.toString()?.trim() ?: return false
-        return t.length <= 12 && CHAT_TIME.matches(t)
-    }
-
-    private fun walkLabels(v: View, fn: (TextView) -> Unit) {
-        if (v is TextView) fn(v)
-        if (v is ViewGroup) for (i in 0 until v.childCount) walkLabels(v.getChildAt(i), fn)
     }
 
     private fun recolorTextTree(v: View, color: Int) {
@@ -721,9 +828,9 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         if (v is ViewGroup) for (i in 0 until v.childCount) tintIcons(v.getChildAt(i), color)
     }
 
-    private fun capsule(color: Int): GradientDrawable = GradientDrawable().apply {
+    private fun roundedRect(color: Int, radiusDp: Float) = GradientDrawable().apply {
         shape = GradientDrawable.RECTANGLE
-        cornerRadius = 22 * android.content.res.Resources.getSystem().displayMetrics.density
+        cornerRadius = tdpf(radiusDp)
         setColor(color)
     }
 
@@ -739,39 +846,12 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         try { tv.setTextColor(color) } catch (t: Throwable) { } finally { guarded(false) }
     }
 
-    /** TG 风格涂鸦壁纸：页面底色 + 极淡图案（圆 / 圆角矩形 / 十字 / 弧），纯代码无图片资源，每帧读色板。 */
-    private class WallpaperDrawable : Drawable() {
-        private val base = android.graphics.Paint()
-        private val line = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
-            style = android.graphics.Paint.Style.STROKE; strokeWidth = 2f
-        }
-        private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.FILL }
-        private val cell = 96f
-        private val seedPattern = intArrayOf(0, 1, 2, 0, 3, 1, 2, 1, 0, 3, 2, 0, 1, 3, 0, 2)
-        override fun draw(canvas: android.graphics.Canvas) {
-            base.color = Tg.BG; line.color = Tg.DOODLE_LINE; fill.color = Tg.DOODLE_FILL
-            val b = bounds
-            canvas.drawRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), base)
-            val cols = (b.width() / cell).toInt() + 2
-            val rows = (b.height() / cell).toInt() + 2
-            for (r in 0 until rows) for (c in 0 until cols) {
-                val p = seedPattern[(r * 7 + c * 3) % seedPattern.size]
-                val cx = b.left + c * cell + cell / 2f
-                val cy = b.top + r * cell + cell / 2f + ((c * 37 + r * 53) % 21 - 10)
-                when (p) {
-                    0 -> canvas.drawCircle(cx, cy, 13f, line)
-                    1 -> {
-                        canvas.drawRoundRect(cx - 15f, cy - 10f, cx + 15f, cy + 10f, 6f, 6f, line)
-                        canvas.drawCircle(cx - 5f, cy, 2.5f, fill); canvas.drawCircle(cx + 5f, cy, 2.5f, fill)
-                    }
-                    2 -> { canvas.drawLine(cx - 10f, cy, cx + 10f, cy, line); canvas.drawLine(cx, cy - 10f, cx, cy + 10f, line) }
-                    else -> {
-                        val path = android.graphics.Path()
-                        path.moveTo(cx - 12f, cy + 6f); path.quadTo(cx - 2f, cy - 14f, cx + 12f, cy + 6f)
-                        canvas.drawPath(path, line)
-                    }
-                }
-            }
+    /** Telegram 默认 wallpaper：纯色（key_chat_wallpaper），无图案。每帧读色板以跟随日夜。 */
+    private class TgWallpaperDrawable : Drawable() {
+        private val p = android.graphics.Paint()
+        override fun draw(canvas: Canvas) {
+            p.color = TgPalette.wallpaper
+            canvas.drawRect(bounds, p)
         }
         override fun setAlpha(alpha: Int) {}
         override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
@@ -779,19 +859,23 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
     }
 
-    /** 引用卡背景：圆角 SURFACE + 左侧 3dp 强调色竖条。 */
-    private class ReplyCardDrawable(private val d: Float) : Drawable() {
+    /** 引用卡背景：气泡同色圆角 + 左侧 dp(2) 竖条（TG 用 ReplyExtraLine，宽度 dp(2)）。 */
+    private class ReplyCardDrawable(private val d: Float, private val line: Int, private val bg: Int) : Drawable() {
         private val base = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
         private val bar = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
-        override fun draw(canvas: android.graphics.Canvas) {
-            base.color = Tg.SURFACE; bar.color = Tg.ACCENT
+        override fun draw(canvas: Canvas) {
+            base.color = bg; bar.color = line
             val b = bounds
-            canvas.drawRoundRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), 10 * d, 10 * d, base)
-            canvas.drawRect(b.left.toFloat(), b.top.toFloat(), b.left + 3 * d, b.bottom.toFloat(), bar)
+            canvas.drawRoundRect(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), 6 * d, 6 * d, base)
+            canvas.drawRect(b.left.toFloat(), b.top.toFloat() + 4 * d, b.left + 2 * d, b.bottom.toFloat() - 4 * d, bar)
         }
         override fun setAlpha(alpha: Int) {}
         override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) {}
         @Deprecated("Deprecated in Java")
         override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    companion object {
+        private const val TAG_TIME_VIEW = 0x7f0f0001
     }
 }
