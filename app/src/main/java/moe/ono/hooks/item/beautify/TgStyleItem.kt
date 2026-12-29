@@ -573,7 +573,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
     private fun onMessageView(msgView: View, rec: com.tencent.qqnt.kernel.nativeinterface.MsgRecord) {
         try {
             val isOut = rec.senderUin == currentUin && currentUin != 0L
-            val m = TgMsg(isOut, rec.senderUin, rec.msgTime.toInt())
+            val m = TgMsg(isOut, rec.senderUin, rec.msgTime.toInt(), rec.msgSeq)
             itemMeta[msgView] = m
             itemDone.remove(msgView)
             synchronized(ordered) {
@@ -582,6 +582,10 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
             }
             Logger.i("[TGStyle] meta out=$isOut t=${rec.msgTime} seq=${rec.msgSeq}")
             styleChatItem(msgView)
+            // 昵称/等级/时间子视图由子组件稍后 bind，首帧时文本可能还没到；补一次延迟样式
+            msgView.postDelayed({
+                try { styleChatItem(msgView) } catch (t: Throwable) { }
+            }, 350L)
         } catch (t: Throwable) {
             Logger.e("[TGStyle] onMessageView failed: $t")
         }
@@ -590,10 +594,12 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
     /** 相邻消息（列表顺序）的 TgMsg，供 ChatActivity.getView 的分组规则使用。 */
     private fun neighbours(root: View): Pair<TgMsg?, TgMsg?> {
         synchronized(ordered) {
-            val idx = ordered.indexOfFirst { it.first === root }
+            // 更新回调是逆/乱序的（后绑定的先到）；按 msgSeq 重建真实会话顺序
+            val sorted = ordered.sortedBy { it.second.seq }
+            val idx = sorted.indexOfFirst { it.first === root }
             if (idx < 0) return null to null
-            val prev = ordered.getOrNull(idx - 1)?.second
-            val next = ordered.getOrNull(idx + 1)?.second
+            val prev = sorted.getOrNull(idx - 1)?.second
+            val next = sorted.getOrNull(idx + 1)?.second
             return prev to next
         }
     }
@@ -715,6 +721,8 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
                 val t = v.text?.toString()?.trim() ?: ""
                 if (Regex("^LV\\d+").containsMatchIn(t) || t.contains("等级")) {
                     hideRow(v)
+                    val p = v.parent as? View
+                    if (p is ViewGroup && p.javaClass.name.endsWith("FrameLayout")) hideRow(p)
                 }
             }
             if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))

@@ -253,7 +253,7 @@ internal class TgBubbleDrawable(private val isOut: Boolean, private var topNear:
 // ───────────────────────── 分组 / 头像 / 时间 规则（ChatActivity / ChatMessageCell 原样） ─────────────────────────
 
 /** 一条消息的 Telegram 语义所需字段（由 QQ MsgRecord 映射而来）。 */
-internal class TgMsg(val isOut: Boolean, val senderUin: Long, val date: Int /* 秒 */)
+internal class TgMsg(val isOut: Boolean, val senderUin: Long, val date: Int /* 秒 */, val seq: Long = 0L)
 
 internal object TgGrouping {
     /**
