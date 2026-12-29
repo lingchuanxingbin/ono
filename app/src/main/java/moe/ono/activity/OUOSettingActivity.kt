@@ -20,7 +20,6 @@ import androidx.annotation.CallSuper
 import androidx.preference.Preference
 import androidx.preference.PreferenceFragmentCompat
 import com.google.android.material.appbar.AppBarLayout
-import com.google.android.material.color.DynamicColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import moe.ono.BuildConfig
 import moe.ono.R
@@ -98,7 +97,7 @@ open class OUOSettingActivity : BaseActivity() {
     @CallSuper
     override fun doOnEarlyCreate(savedInstanceState: Bundle?, isInitializing: Boolean) {
         super.doOnEarlyCreate(savedInstanceState, isInitializing)
-        setTheme(R.style.Theme_Ono)
+        setTheme(R.style.Theme_Ono_Sugar)
     }
 
     /**
@@ -109,7 +108,6 @@ open class OUOSettingActivity : BaseActivity() {
     @SuppressLint("CommitTransaction")
     override fun doOnCreate(savedInstanceState: Bundle?): Boolean {
         // we don't want the Fragment to be recreated
-        DynamicColors.applyToActivitiesIfAvailable(this.application)
         getTheme().applyStyle(rikka.material.preference.R.style.ThemeOverlay_Rikka_Material3_Preference, true)
 
         val title = intent.getStringExtra("title")
@@ -168,6 +166,8 @@ open class OUOSettingActivity : BaseActivity() {
         if (title != null) {
             mAppToolBar.title = title
             mAppToolBar.menu.clear()
+        } else {
+            mAppToolBar.title = "塔菲 · ONO"
         }
 
         if (subtitle != null) {

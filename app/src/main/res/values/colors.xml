@@ -51,4 +51,11 @@
 
     <color name="sticker_share_root_tab_back">#118899</color>
     <color name="sticker_share_root_tab_back_selected">#338899</color>
+
+    <!-- 塔菲 / 糖人皮肤 -->
+    <color name="taffy_pink">#F48FB1</color>
+    <color name="taffy_pink_light">#F8BBD0</color>
+    <color name="taffy_pink_deep">#F06292</color>
+    <color name="taffy_bg">#FFF2F5</color>
+    <color name="taffy_text">#5D4B52</color>
 </resources>

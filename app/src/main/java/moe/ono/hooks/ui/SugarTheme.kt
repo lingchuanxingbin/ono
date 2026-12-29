@@ -7,6 +7,7 @@ import android.graphics.drawable.GradientDrawable
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.TextView
 import androidx.appcompat.widget.Toolbar
 
@@ -78,6 +79,9 @@ object SugarTheme {
                 root.resources.getIdentifier("title", "id", pkg) -> root.setTextColor(TEXT_PRIMARY)
                 root.resources.getIdentifier("summary", "id", pkg) -> root.setTextColor(TEXT_SECONDARY)
             }
+        }
+        if (root is ImageView) {
+            root.imageTintList = ColorStateList.valueOf(PINK)
         }
         if (root is ViewGroup) {
             for (i in 0 until root.childCount) tintPreferences(root.getChildAt(i))

@@ -8,4 +8,21 @@
     </style>
 
     <style name="Theme.Ono" parent="Base.Theme.Ono" />
+
+    <style name="Theme.Ono.Sugar" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/taffy_pink</item>
+        <item name="colorOnPrimary">@android:color/white</item>
+        <item name="colorPrimaryContainer">@color/taffy_pink_light</item>
+        <item name="colorOnPrimaryContainer">@color/taffy_text</item>
+        <item name="colorSecondary">@color/taffy_pink</item>
+        <item name="colorOnSecondary">@android:color/white</item>
+        <item name="colorSecondaryContainer">@color/taffy_pink_light</item>
+        <item name="colorOnSecondaryContainer">@color/taffy_text</item>
+        <item name="colorSurface">@color/white</item>
+        <item name="android:windowBackground">@color/taffy_bg</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+    </style>
 </resources>
