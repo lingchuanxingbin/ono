@@ -76,7 +76,7 @@ internal object TgPalette {
             inReplyLine = 0xFF3E91E0.toInt(); outReplyLine = 0xFFFFFFFF.toInt()
             inReplyNameText = 0xFF3186DF.toInt(); outReplyNameText = 0xFFFFFFFF.toInt()
             messageLinkIn = 0xFF127ACA.toInt(); messageLinkOut = 0xFFFFFFFF.toInt()
-            wallpaper = 0xFFFFFFFF.toInt()
+            wallpaper = 0xFF5390D1.toInt()
             topPanelBackground = 0xFFFFFFFF.toInt(); topPanelTitle = 0xFF4196E5.toInt(); topPanelLine = 0xEA47A1FE.toInt()
             actionBarDefault = 0xFFFFFFFF.toInt(); actionBarDefaultTitle = 0xFF333333.toInt()
             messagePanelBackground = 0xFFFFFFFF.toInt(); messagePanelHint = 0xFF999999.toInt(); messagePanelSend = 0xFF229AF0.toInt()
@@ -115,10 +115,17 @@ internal object TgPalette {
 internal class TgBubbleDrawable(private val isOut: Boolean, private var topNear: Boolean, private var bottomNear: Boolean) : Drawable() {
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val timePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = android.graphics.Typeface.DEFAULT
+        textAlign = Paint.Align.RIGHT
+    }
     private val path = Path()
     private val rect = RectF()
     private var color = 0
     private var lastKey = ""
+    private var timeText: String? = null
+    private var timeColor = 0
+    private var timePinned = false
 
     /** MessageDrawable.draw() L605–622 */
     private fun radii(bounds: Rect): Triple<Int, Int, Int> {
@@ -133,6 +140,11 @@ internal class TgBubbleDrawable(private val isOut: Boolean, private var topNear:
 
     fun setColor(c: Int) { color = c }
 
+    /** TG 把时间画在气泡内右下角（drawTimeInternal）：timeY=底-dp(pinned?7.5:6.5)-timeH，timeX=右-dp(9)-timeW。 */
+    fun setTime(text: String?, color: Int, pinned: Boolean) {
+        timeText = text; timeColor = color; timePinned = pinned
+    }
+
     override fun draw(canvas: Canvas) {
         val b = bounds
         val (rad, nearRad, padding) = radii(b)
@@ -141,6 +153,15 @@ internal class TgBubbleDrawable(private val isOut: Boolean, private var topNear:
         path.rewind()
         generatePath(path, b, padding, rad, tdp(6), nearRad)
         canvas.drawPath(path, paint)
+        val t = timeText
+        if (!t.isNullOrEmpty()) {
+            timePaint.color = timeColor
+            timePaint.textSize = tdpf(TgText.TIME_SIZE_DP.toFloat())
+            val fm = timePaint.fontMetrics
+            val baseline = b.bottom - padding - tdpf(if (timePinned) 7.5f else 6.5f) - fm.descent
+            val x = (b.right - padding - tdp(9)).toFloat()
+            canvas.drawText(t, x, baseline, timePaint)
+        }
     }
 
     /** MessageDrawable.generatePath() L707–835，仅保留 TYPE_TEXT 分支（去掉 media / preview / cache）。 */

@@ -630,6 +630,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         // ── 气泡本体：QQ 把 9-patch 画在 AIOMsgTextView 自身 → 直接在该 TextView 上换成 TgBubbleDrawable
         val bubble = TgBubbleDrawable(meta.isOut, pinnedTop, pinnedBottom)
         bubble.setColor(if (meta.isOut) TgPalette.outBubble else TgPalette.inBubble)
+        bubble.setTime(formatHHmm(meta.date), if (meta.isOut) TgPalette.outTimeText else TgPalette.inTimeText, pinnedTop || pinnedBottom)
         takeOverBackground(tv, bubble)
 
         // ── 内距（layoutTextXY）与最大宽（setMessageObject）
@@ -679,6 +680,9 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
             }
         }
 
+        // ── 等级徽章（LVxx / 等级）在 TG 中不存在；整条消息里凡是正文以外的等级文本都隐藏
+        hideLevelBadges(root, tv)
+
         // ── 头像：发出消息永不显示（needDrawAvatar 硬条件）；接收仅群聊显示，尺寸 dp(42)，x=dp(6)
         if (avatar != null) {
             if (meta.isOut) {
@@ -692,7 +696,7 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
 
         // ── 时间：QQ 独立居中时间行 → 隐藏；改由 TG 规则在气泡内右下角合成
         findDescendant(root) { it.javaClass.name == Q.TIME_STANDALONE && isChatTime(it as? TextView) }?.let { hideRow(it) }
-        val timeView = ensureInlineTime(root, tv, meta, pinnedTop || pinnedBottom)
+        hideStandaloneTimeRows(root)
 
         // ── 分组间距（ChatMessageCell L10215–10232 的净效果）：分组时上下贴紧，未分组底留 ~dp(12)
         val topMargin = if (pinnedTop) 0 else tdp(10)
@@ -703,6 +707,37 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
         }
 
         // 对齐：发出靠右（TG 发出消息右对齐，右侧留 dp(3)+dp(6) 尾巴区）
+    }
+
+    private fun hideLevelBadges(root: View, body: TextView) {
+        fun walk(v: View) {
+            if (v is TextView && v !== body) {
+                val t = v.text?.toString()?.trim() ?: ""
+                if (Regex("^LV\\d+").containsMatchIn(t) || t.contains("等级")) {
+                    hideRow(v)
+                }
+            }
+            if (v is ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+        }
+        walk(root)
+    }
+
+    /** 同一会话里的整点独立时间行（如 21:06）在 TG 中不存在：时间已画进气泡。 */
+    private fun hideStandaloneTimeRows(root: View) {
+        var list: View? = root
+        var hops = 0
+        while (list != null && !list.javaClass.name.contains(Q.AIO_LIST) && hops < 12) {
+            list = list.parent as? View; hops++
+        }
+        val container = list as? ViewGroup ?: return
+        val pureTime = Regex("^\\d{1,2}:\\d{2}$")
+        for (i in 0 until container.childCount) {
+            val item = container.getChildAt(i)
+            if (item === root || itemMeta.containsKey(item)) continue
+            val tv = findDescendant(item) { it is TextView && pureTime.matches(it.text?.toString()?.trim() ?: "") } as? TextView ?: continue
+            hideRow(tv)
+            (tv.parent as? View)?.let { if (it !== container) hideRow(it) }
+        }
     }
 
     /** 气泡内右下角的时间（drawTimeInternal：timeY = layoutHeight - dp(pinned?7.5f:6.5f) - timeH；timeX = bgWidth - dp(9) - timeW）。 */
