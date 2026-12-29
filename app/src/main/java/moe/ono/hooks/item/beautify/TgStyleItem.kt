@@ -531,26 +531,53 @@ class TgStyleItem : BaseSwitchFunctionHookItem() {
     private fun registerMsgListener() {
         try {
             currentUin = try { moe.ono.util.QAppUtils.getCurrentUin().toLong() } catch (t: Throwable) { 0L }
-            QQMessageViewListener.addMessageViewUpdateListener(this, object : QQMessageViewListener.OnChatViewUpdateListener {
-                override fun onViewUpdateAfter(msgItemView: View, msgRecord: Any) {
+            // QQMessageViewListener 在本机 9.3.85 没被加载（日志无 API/监听QQMsgView更新），
+            // 直接用它对同版本可用的方法定位：AIOBubbleMsgItemVB.update(Int, Ignore, List, Bundle)。
+            val onMsgViewUpdate = moe.ono.reflex.MethodUtils
+                .create("com.tencent.mobileqq.aio.msglist.holder.AIOBubbleMsgItemVB")
+                .returnType(Void.TYPE)
+                .params(Int::class.java, moe.ono.reflex.Ignore::class.java, List::class.java, android.os.Bundle::class.java)
+                .first()
+            XposedBridge.hookMethod(onMsgViewUpdate, object : XC_MethodHook() {
+                override fun afterHookedMethod(param: MethodHookParam) {
                     try {
+                        val thisObject = param.thisObject ?: return
+                        val msgView = moe.ono.reflex.FieldUtils.create(thisObject)
+                            .fieldType(View::class.java)
+                            .firstValue<View>(thisObject) ?: return
+                        val aioMsgItem = moe.ono.reflex.FieldUtils.create(thisObject)
+                            .fieldType(moe.ono.reflex.ClassUtils.findClass("com.tencent.mobileqq.aio.msg.AIOMsgItem"))
+                            .firstValue<Any>(thisObject) ?: return
+                        val msgRecord = moe.ono.reflex.MethodUtils.create(aioMsgItem.javaClass)
+                            .methodName("getMsgRecord")
+                            .callFirst(aioMsgItem)
                         val rec = msgRecord as? com.tencent.qqnt.kernel.nativeinterface.MsgRecord ?: return
-                        val isOut = rec.senderUin == currentUin && currentUin != 0L
-                        val m = TgMsg(isOut, rec.senderUin, rec.msgTime.toInt())
-                        itemMeta[msgItemView] = m
-                        itemDone.remove(msgItemView)
-                        synchronized(ordered) {
-                            ordered.removeAll { it.first === msgItemView }
-                            ordered.add(msgItemView to m)
-                        }
-                        styleChatItem(msgItemView)
+                        onMessageView(msgView, rec)
                     } catch (t: Throwable) {
-                        Logger.e("[TGStyle] onViewUpdateAfter failed: $t")
+                        Logger.e("[TGStyle] msg metadata failed: $t")
                     }
                 }
             })
+            Logger.i("[TGStyle] msg hook installed")
         } catch (t: Throwable) {
             Logger.e("[TGStyle] registerMsgListener failed: $t")
+        }
+    }
+
+    private fun onMessageView(msgView: View, rec: com.tencent.qqnt.kernel.nativeinterface.MsgRecord) {
+        try {
+            val isOut = rec.senderUin == currentUin && currentUin != 0L
+            val m = TgMsg(isOut, rec.senderUin, rec.msgTime.toInt())
+            itemMeta[msgView] = m
+            itemDone.remove(msgView)
+            synchronized(ordered) {
+                ordered.removeAll { it.first === msgView }
+                ordered.add(msgView to m)
+            }
+            Logger.i("[TGStyle] meta out=$isOut t=${rec.msgTime} seq=${rec.msgSeq}")
+            styleChatItem(msgView)
+        } catch (t: Throwable) {
+            Logger.e("[TGStyle] onMessageView failed: $t")
         }
     }
 
